@@ -1,0 +1,149 @@
+name: iov-sdk
+
+x-backend: &backend
+  image: iov-sdk-backend:local
+  build:
+    context: ./backend
+  env_file:
+    - ./backend/deploy/iov.env
+  volumes:
+    - ./backend/deploy:/app/deploy
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: iov
+      POSTGRES_PASSWORD: iov
+      POSTGRES_DB: iov
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U iov -d iov"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redpanda:
+    image: redpandadata/redpanda:v24.3.18
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp=1
+      - --memory=1G
+      - --reserve-memory=0M
+      - --node-id=0
+      - --check=false
+      - --kafka-addr=PLAINTEXT://0.0.0.0:9092
+      - --advertise-kafka-addr=PLAINTEXT://redpanda:9092
+    ports:
+      - "9092:9092"
+    volumes:
+      - redpandadata:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    environment:
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: ""
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - chdata:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --query 'SELECT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+
+  # S3 兼容对象存储（SeaweedFS S3 Gateway，非 MinIO 方案）
+  objectstore:
+    image: chrislusf/seaweedfs:latest
+    command:
+      - server
+      - -dir=/data
+      - -s3
+      - -s3.port=9000
+      - -s3.config=/etc/seaweedfs/s3.json
+      - -master.volumeSizeLimitMB=1024
+    ports:
+      - "9002:9000"
+      - "9003:9333"
+    volumes:
+      - objectdata:/data
+      - ./backend/deploy/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
+
+  # 模拟 CRL / deny list 同步任务：真实环境由同步作业持续写入，本地保持 fail-closed 前提成立
+  crl-sync:
+    image: redis:7-alpine
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          redis-cli -h redis set auth:crl:updated_at "$$(date +%s)" >/dev/null 2>&1 || true
+          sleep 300
+        done
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # 一次性初始化：建表、建 Kafka Topic、建 S3 Bucket、写入可重复执行的模拟数据
+  bootstrap:
+    <<: *backend
+    command: ["python", "/app/deploy/seed.py"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      objectstore:
+        condition: service_started
+    restart: "no"
+
+  backend:
+    <<: *backend
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    ports:
+      - "8081:8080"
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  redpandadata:
+  chdata:
+  objectdata:

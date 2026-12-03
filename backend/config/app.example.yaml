@@ -1,0 +1,82 @@
+# IOV-SDK 运行配置样例（对应《05-详细设计》附录 A）
+# 平台核心通过环境变量加载配置，前缀 IOV_；本文件作为配置基线说明与校验依据。
+routing:
+  table_pull_interval_s: 30
+  max_staleness_s: 300
+  overlay_delta: true
+  last_known_ttl_s: 86400
+
+connection_addressing:
+  global_lb: anycast-dns-fallback
+  hash_key: deviceId
+  endpoint_list_first: true
+  http_redirect: 307/308 or 503 + Retry-After + X-Cell-Endpoint
+  mqtt_tcp: 0x9C + Server Reference / close_code + new_endpoint
+  reconnect_jitter_s: [0, 300]
+  admission_per_cluster_per_s: 1300
+
+auth:
+  jwks_ttl_s: 300
+  jwt_clock_skew_s: 60
+  grace_s: 900
+  crl_max_age_s: 3600
+  deny_list_sync_s: 30
+  cert_rotation_overlap_h: 24
+  fail_closed_after_crl_stale_s: 3600
+
+cell_failover:
+  suspect_after_missed_heartbeats: 3
+  failed_after_s: 30
+  metadata_restore_deadline_s: 60
+  route_switch_deadline_s: 30
+  verify_deadline_s: 120
+  end_to_end_rto_s: 1800
+  critical_tenant_rto_s: 900
+  reconnect_jitter_s: [0, 300]
+  batch_percent: [1, 5]
+  admission_per_cluster_per_s: 1300
+
+replication:
+  redpanda_rf: 3
+  redpanda_min_isr: 2
+  clickhouse_replicas: 3
+  clickhouse_headroom: 2
+  citus_primary: 1
+  citus_sync_standby: 2
+  citus_sync_quorum: "ANY 1"
+  redis_master_replicas: 3
+
+capacity:
+  peak_connection_factor: 1.2
+  peak_message_factor: 3
+  compress_ratio: 5
+  redpanda_retention_h: 24
+  ch_rows_per_node: 200000
+  emqx_per_node: 500000
+
+retention:
+  raw_days: 30
+  telemetry_hot_days: 30
+  telemetry_warm_days: 90
+  telemetry_cold_years: 1
+  alarm_cold_years: 3
+  aggregate_cold_years: 3
+  audit_worm_years: 3
+  config_backup_days: 30
+
+region:
+  autonomy_on_partition: true
+  replication_lag_alert_s: 60
+  reconcile_batch: 10000
+
+# 基础设施连接（实现层配置，不属于 04/05 的架构口径）
+infrastructure:
+  database_dsn: "postgresql://iov:iov@127.0.0.1:5432/iov"
+  redis_url: "redis://127.0.0.1:6379/0"
+  kafka_brokers: "127.0.0.1:9092"
+  clickhouse_url: "http://127.0.0.1:8123"
+  clickhouse_database: "iov"
+  s3_endpoint: "http://127.0.0.1:9000"
+  s3_bucket_raw: "iov-raw"
+  s3_bucket_archive: "iov-archive"
+  s3_bucket_worm: "iov-worm"
