@@ -452,3 +452,7 @@ npm run typecheck
 测试：端到端 `python3 tests/e2e/run_e2e.py`（需已启动后端）；没有单元测试、契约测试、前端组件测试或 CI。
 
 约束：平台核心只用 Python，不引入 Java/JVM/Spring；依赖缺失时显式失败，不提供静默降级或假数据；设计文档是规范源，代码需与 04/05 的接口、错误码、数据语义一致。
+
+## 开源许可
+
+本项目采用 [Apache License 2.0](LICENSE) 许可，完整条款以根目录 [LICENSE](LICENSE) 文件为准。
