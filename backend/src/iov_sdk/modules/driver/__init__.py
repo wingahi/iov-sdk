@@ -8,6 +8,7 @@ from iov_sdk.modules.driver.manifest import (
     verify_manifest_signature,
     verify_platform_compatibility,
 )
+from iov_sdk.modules.driver.runtime import DriverRuntimeService
 from iov_sdk.modules.driver.service import DriverService
 from iov_sdk.modules.driver.spi import (
     CommandResult,
@@ -22,6 +23,7 @@ __all__ = [
     "DeviceDriver",
     "DriverContext",
     "DriverInfo",
+    "DriverRuntimeService",
     "DriverService",
     "load_manifest",
     "spi_contract_check",

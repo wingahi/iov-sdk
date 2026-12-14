@@ -505,6 +505,187 @@ class DriverRepository:
         )
         return instance_id
 
+    # ------------------------------------------------------- driver runtime
+    async def create_instance(
+        self,
+        driver_id: UUID,
+        version: str,
+        cell_id: str,
+        state: str,
+        *,
+        instance_id: UUID | None = None,
+        image_digest: str | None = None,
+        ipc_socket: str | None = None,
+        last_health: dict[str, Any] | None = None,
+        init_config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        row = await self._db.fetchrow(
+            """
+            INSERT INTO driver_instance
+                (instance_id, driver_id, version, cell_id, state, image_digest,
+                 ipc_socket, last_health, init_config)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+            RETURNING *
+            """,
+            instance_id or uuid7(),
+            driver_id,
+            version,
+            cell_id,
+            state,
+            image_digest,
+            ipc_socket,
+            last_health,
+            init_config,
+        )
+        assert row is not None
+        return dict(row)
+
+    async def get_instance(self, instance_id: UUID) -> dict[str, Any] | None:
+        row = await self._db.fetchrow(
+            "SELECT * FROM driver_instance WHERE instance_id=$1", instance_id
+        )
+        return dict(row) if row else None
+
+    async def list_instances(
+        self,
+        *,
+        driver_id: UUID | None = None,
+        cell_id: str | None = None,
+        state: str | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        args: list[Any] = []
+        if driver_id is not None:
+            args.append(driver_id)
+            clauses.append(f"driver_id=${len(args)}")
+        if cell_id:
+            args.append(cell_id)
+            clauses.append(f"cell_id=${len(args)}")
+        if state:
+            args.append(state)
+            clauses.append(f"state=${len(args)}")
+        args.append(page_size(limit))
+        where = f"WHERE {' AND '.join(clauses)} " if clauses else ""
+        rows = await self._db.fetch(
+            f"SELECT * FROM driver_instance {where}ORDER BY started_at DESC LIMIT ${len(args)}",
+            *args,
+        )
+        return [dict(row) for row in rows]
+
+    async def update_instance(self, instance_id: UUID, **fields: Any) -> dict[str, Any] | None:
+        allowed = {
+            "state",
+            "restart_count",
+            "image_digest",
+            "ipc_socket",
+            "container_id",
+            "init_config",
+            "last_health",
+            "last_error",
+            "stopped_at",
+        }
+        sets: list[str] = []
+        args: list[Any] = [instance_id]
+        for key, value in fields.items():
+            if key not in allowed:
+                continue
+            args.append(value)
+            sets.append(f"{key}=${len(args)}")
+        if not sets:
+            return await self.get_instance(instance_id)
+        sets.append("updated_at=now()")
+        row = await self._db.fetchrow(
+            f"UPDATE driver_instance SET {', '.join(sets)} WHERE instance_id=$1 RETURNING *",
+            *args,
+        )
+        return dict(row) if row else None
+
+    async def record_health(
+        self,
+        instance_id: UUID,
+        driver_id: UUID,
+        state: str,
+        metrics: dict[str, Any],
+        *,
+        restarts: int = 0,
+    ) -> dict[str, Any]:
+        row = await self._db.fetchrow(
+            """
+            INSERT INTO driver_health (instance_id, driver_id, state, metrics, restarts)
+            VALUES ($1,$2,$3,$4,$5) RETURNING *
+            """,
+            instance_id,
+            driver_id,
+            state,
+            metrics,
+            restarts,
+        )
+        assert row is not None
+        await self._db.execute(
+            """
+            UPDATE driver_instance
+            SET last_health=$2, restart_count=GREATEST(restart_count, $3), updated_at=now()
+            WHERE instance_id=$1
+            """,
+            instance_id,
+            metrics,
+            restarts,
+        )
+        return dict(row)
+
+    async def list_health(
+        self, instance_id: UUID, *, limit: int | None = None
+    ) -> list[dict[str, Any]]:
+        rows = await self._db.fetch(
+            """
+            SELECT * FROM driver_health WHERE instance_id=$1
+            ORDER BY ts DESC LIMIT $2
+            """,
+            instance_id,
+            page_size(limit),
+        )
+        return [dict(row) for row in rows]
+
+    async def count_instances(self, cell_id: str) -> int:
+        value = await self._db.fetchval(
+            """
+            SELECT count(*) FROM driver_instance
+            WHERE cell_id=$1 AND state NOT IN ('STOPPED','FAILED')
+            """,
+            cell_id,
+        )
+        return int(value or 0)
+
+    async def list_driver_devices(
+        self,
+        driver_id: UUID,
+        *,
+        states: tuple[str, ...] | None = None,
+        cell_id: str | None = None,
+        limit: int = 1000,
+    ) -> list[dict[str, Any]]:
+        """列出绑定到某驱动的设备；``device.status`` 由 lifecycle-service 唯一写入，这里只读。"""
+        args: list[Any] = [driver_id]
+        clauses = ["driver_id=$1", "deleted_at IS NULL"]
+        if states:
+            args.append(list(states))
+            clauses.append(f"status = ANY(${len(args)}::text[])")
+        if cell_id:
+            args.append(cell_id)
+            clauses.append(f"cell_id=${len(args)}")
+        args.append(max(1, int(limit)))
+        rows = await self._db.fetch(
+            f"""
+            SELECT tenant_id, device_id, device_key, driver_id, cell_id, status,
+                   model_id, last_error
+            FROM device WHERE {' AND '.join(clauses)}
+            ORDER BY device_id LIMIT ${len(args)}
+            """,
+            *args,
+        )
+        return [dict(row) for row in rows]
+
 
 class ConfigVersionRepository:
     def __init__(self, db: Postgres) -> None:
@@ -622,6 +803,44 @@ class ConfigVersionRepository:
             revision,
         )
         return dict(row) if row else None
+
+
+class ConfigDeliveryRepository:
+    """配置下发记录：设备/边缘代理每次拉取期望配置的投递凭证。"""
+
+    def __init__(self, db: Postgres) -> None:
+        self._db = db
+
+    async def record(
+        self,
+        tenant_id: UUID,
+        *,
+        target_type: str,
+        target_id: str,
+        version_id: UUID,
+        version: str,
+        revision: int,
+    ) -> dict[str, Any]:
+        row = await self._db.fetchrow(
+            """
+            INSERT INTO config_delivery
+                (delivery_id, tenant_id, target_type, target_id, version_id,
+                 version, revision, delivered_at, created_at, updated_at)
+            VALUES ($1,$2,$3,$4,$5,$6,$7, now(), now(), now())
+            ON CONFLICT (tenant_id, target_type, target_id, version_id, revision)
+            DO UPDATE SET delivered_at=now(), updated_at=now()
+            RETURNING *
+            """,
+            uuid7(),
+            tenant_id,
+            target_type,
+            target_id,
+            version_id,
+            version,
+            revision,
+        )
+        assert row is not None
+        return dict(row)
 
 
 class SubscriptionRepository:
@@ -842,11 +1061,15 @@ class ApiCredentialRepository:
         secret_hash: str,
         roles: list[str],
         scopes: list[str],
+        *,
+        description: str | None = None,
+        expires_at: Any | None = None,
     ) -> dict[str, Any]:
         row = await self._db.fetchrow(
             """
-            INSERT INTO api_credential (access_key, tenant_id, actor, secret_hash, roles, scopes)
-            VALUES ($1,$2,$3,$4,$5,$6) RETURNING *
+            INSERT INTO api_credential
+                (access_key, tenant_id, actor, secret_hash, roles, scopes, description, expires_at)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
             """,
             access_key,
             tenant_id,
@@ -854,6 +1077,8 @@ class ApiCredentialRepository:
             secret_hash,
             roles,
             scopes,
+            description,
+            expires_at,
         )
         assert row is not None
         return dict(row)
@@ -864,9 +1089,93 @@ class ApiCredentialRepository:
         )
         return dict(row) if row else None
 
-    async def revoke(self, access_key: str) -> bool:
-        result = await self._db.execute(
-            "UPDATE api_credential SET revoked_at=now() WHERE access_key=$1 AND revoked_at IS NULL",
+    async def get_for_tenant(
+        self, tenant_id: UUID, access_key: str
+    ) -> dict[str, Any] | None:
+        row = await self._db.fetchrow(
+            "SELECT * FROM api_credential WHERE tenant_id=$1 AND access_key=$2",
+            tenant_id,
             access_key,
         )
-        return result.endswith("1")
+        return dict(row) if row else None
+
+    async def list_for_tenant(
+        self, tenant_id: UUID, cursor: str | None, limit: int | None
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        size = page_size(limit)
+        cursor_data = decode_cursor(cursor)
+        args: list[Any] = [tenant_id]
+        clauses = ["tenant_id=$1"]
+        if cursor_data:
+            args.extend(
+                [parse_cursor_time(cursor_data["createdAt"]), str(cursor_data["id"])]
+            )
+            clauses.append(
+                f"(created_at, access_key) < (${len(args) - 1}::timestamptz, ${len(args)}::text)"
+            )
+        args.append(size + 1)
+        sql = (
+            "SELECT * FROM api_credential WHERE "
+            + " AND ".join(clauses)
+            + f" ORDER BY created_at DESC, access_key DESC LIMIT ${len(args)}"
+        )
+        rows = [dict(row) for row in await self._db.fetch(sql, *args)]
+        if len(rows) <= size:
+            return rows, None
+        page_rows = rows[:size]
+        last = page_rows[-1]
+        return page_rows, encode_cursor(
+            {"createdAt": cursor_time(last["created_at"]), "id": last["access_key"]}
+        )
+
+    async def revoke(
+        self, tenant_id: UUID, access_key: str
+    ) -> dict[str, Any] | None:
+        row = await self._db.fetchrow(
+            """
+            UPDATE api_credential SET revoked_at=now()
+            WHERE tenant_id=$1 AND access_key=$2 AND revoked_at IS NULL
+            RETURNING *
+            """,
+            tenant_id,
+            access_key,
+        )
+        return dict(row) if row else None
+
+    async def set_disabled(
+        self, tenant_id: UUID, access_key: str, *, disabled: bool
+    ) -> dict[str, Any] | None:
+        row = await self._db.fetchrow(
+            """
+            UPDATE api_credential
+            SET disabled_at = CASE WHEN $3 THEN now() ELSE NULL END
+            WHERE tenant_id=$1 AND access_key=$2 AND revoked_at IS NULL
+            RETURNING *
+            """,
+            tenant_id,
+            access_key,
+            disabled,
+        )
+        return dict(row) if row else None
+
+    async def mark_rotated(
+        self,
+        tenant_id: UUID,
+        access_key: str,
+        *,
+        expires_at: Any,
+        replaced_by: str,
+    ) -> dict[str, Any] | None:
+        row = await self._db.fetchrow(
+            """
+            UPDATE api_credential
+            SET rotated_at=now(), expires_at=$3, replaced_by=$4
+            WHERE tenant_id=$1 AND access_key=$2 AND revoked_at IS NULL
+            RETURNING *
+            """,
+            tenant_id,
+            access_key,
+            expires_at,
+            replaced_by,
+        )
+        return dict(row) if row else None

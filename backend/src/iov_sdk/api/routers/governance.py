@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Query, Response
+from fastapi import APIRouter, Body, Depends, Path, Query, Response
 from pydantic import Field
 
 from iov_sdk.api.container import Container
@@ -15,12 +15,30 @@ from iov_sdk.api.deps import (
     require_permission,
     tenant_scope,
 )
-from iov_sdk.api.serializers import config_out, driver_out, mapping_out, model_out
+from iov_sdk.api.serializers import (
+    config_delivery_out,
+    config_out,
+    driver_out,
+    mapping_out,
+    model_out,
+    to_model,
+)
 from iov_sdk.contracts.common import ApiModel, Page
 from iov_sdk.contracts.governance import (
+    ConfigDeliveryOut,
     ConfigOut,
     ConfigPublish,
+    DriverConfigPush,
+    DriverConfigPushOut,
+    DriverHealthOut,
+    DriverInstanceListOut,
+    DriverInstanceOut,
+    DriverInstanceStart,
+    DriverInvokeOut,
+    DriverInvokeRequest,
     DriverOut,
+    DriverSubscribeOut,
+    DriverSubscribeRequest,
     DriverUpgradeRequest,
     MappingCreate,
     MappingOut,
@@ -246,6 +264,143 @@ async def rollback_driver(
     return driver_out(await container.driver.get(driver_id))
 
 
+# ---------------------------------------------------------- driver runtime
+@router.post(
+    "/drivers/{driver_id}/instances",
+    response_model=DriverInstanceOut,
+    status_code=201,
+)
+async def start_driver_instance(
+    driver_id: UUID,
+    payload: DriverInstanceStart,
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("driver:operate")),
+    container: Container = Depends(get_container),
+) -> DriverInstanceOut:
+    row = await container.driver_runtime.start(
+        tenant_id,
+        driver_id,
+        version=payload.version,
+        cell_id=payload.cell_id,
+        config=payload.config,
+        credential=payload.credential,
+        actor=principal.subject,
+    )
+    return to_model(DriverInstanceOut, row)
+
+
+@router.get("/drivers/{driver_id}/instances", response_model=DriverInstanceListOut)
+async def list_driver_instances(
+    driver_id: UUID,
+    state: str | None = Query(default=None),
+    limit: int | None = Query(default=None),
+    _: Principal = Depends(require_permission("driver:read")),
+    container: Container = Depends(get_container),
+) -> DriverInstanceListOut:
+    rows = await container.driver_runtime.list(
+        driver_id=driver_id, state=state, limit=limit_param(limit)
+    )
+    return DriverInstanceListOut(
+        items=[to_model(DriverInstanceOut, row) for row in rows]
+    )
+
+
+@router.get("/driver-instances/{instance_id}", response_model=DriverInstanceOut)
+async def get_driver_instance(
+    instance_id: UUID,
+    _: Principal = Depends(require_permission("driver:read")),
+    container: Container = Depends(get_container),
+) -> DriverInstanceOut:
+    return to_model(DriverInstanceOut, await container.driver_runtime.get(instance_id))
+
+
+@router.get("/driver-instances/{instance_id}/health", response_model=DriverHealthOut)
+async def get_driver_instance_health(
+    instance_id: UUID,
+    limit: int | None = Query(default=None),
+    _: Principal = Depends(require_permission("driver:read")),
+    container: Container = Depends(get_container),
+) -> DriverHealthOut:
+    row = await container.driver_runtime.health(instance_id, limit=limit_param(limit))
+    return to_model(DriverHealthOut, row)
+
+
+@router.post("/driver-instances/{instance_id}/stop", response_model=DriverInstanceOut)
+async def stop_driver_instance(
+    instance_id: UUID,
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("driver:operate")),
+    container: Container = Depends(get_container),
+) -> DriverInstanceOut:
+    row = await container.driver_runtime.stop(
+        tenant_id, instance_id, actor=principal.subject
+    )
+    return to_model(DriverInstanceOut, row)
+
+
+@router.post("/driver-instances/{instance_id}/restart", response_model=DriverInstanceOut)
+async def restart_driver_instance(
+    instance_id: UUID,
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("driver:operate")),
+    container: Container = Depends(get_container),
+) -> DriverInstanceOut:
+    row = await container.driver_runtime.restart(
+        tenant_id, instance_id, actor=principal.subject
+    )
+    return to_model(DriverInstanceOut, row)
+
+
+@router.post("/driver-instances/{instance_id}/invoke", response_model=DriverInvokeOut)
+async def invoke_driver_instance(
+    instance_id: UUID,
+    payload: DriverInvokeRequest,
+    _: Principal = Depends(require_permission("driver:operate")),
+    container: Container = Depends(get_container),
+) -> DriverInvokeOut:
+    result = await container.driver_runtime.invoke(
+        instance_id, payload.method, payload.params, timeout_ms=payload.timeout_ms
+    )
+    return DriverInvokeOut(
+        instance_id=instance_id, method=payload.method, result=result
+    )
+
+
+@router.post("/driver-instances/{instance_id}/config", response_model=DriverConfigPushOut)
+async def push_driver_instance_config(
+    instance_id: UUID,
+    payload: DriverConfigPush,
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("driver:operate")),
+    container: Container = Depends(get_container),
+) -> DriverConfigPushOut:
+    row = await container.driver_runtime.apply_config(
+        tenant_id, instance_id, payload.config, actor=principal.subject
+    )
+    return to_model(DriverConfigPushOut, row)
+
+
+@router.post(
+    "/driver-instances/{instance_id}/subscriptions",
+    response_model=DriverSubscribeOut,
+    status_code=201,
+)
+async def subscribe_driver_instance(
+    instance_id: UUID,
+    payload: DriverSubscribeRequest,
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("driver:operate")),
+    container: Container = Depends(get_container),
+) -> DriverSubscribeOut:
+    row = await container.driver_runtime.subscribe(
+        tenant_id,
+        instance_id,
+        payload.device_id,
+        event_types=payload.event_types,
+    )
+    return to_model(DriverSubscribeOut, row)
+
+
 # ------------------------------------------------------------------ configs
 @router.post("/configs", response_model=ConfigOut, status_code=201)
 async def publish_config(
@@ -283,3 +438,47 @@ async def rollback_config(
 ) -> ConfigOut:
     row = await container.config.rollback(tenant_id, version_id, actor=principal.subject)
     return config_out(row)
+
+
+# --------------------------------------------------------- config delivery
+@router.get("/devices/{device_id}/config", response_model=ConfigDeliveryOut)
+async def pull_device_config(
+    device_id: UUID,
+    tenant_id: UUID = Depends(tenant_scope),
+    _: Principal = Depends(require_permission("config:read")),
+    container: Container = Depends(get_container),
+) -> Any:
+    device = await container.registry.get_device(tenant_id, device_id)
+    result = await container.config.deliver(
+        tenant_id,
+        target_type="DEVICE",
+        target_id=str(device_id),
+        cell_id=device.get("cell_id"),
+        site_id=device.get("site_id"),
+        device_id=device_id,
+    )
+    if result is None:
+        return Response(status_code=204)
+    return config_delivery_out(result["config"], result["delivery"])
+
+
+@router.get("/edges/{edge_id}/config", response_model=ConfigDeliveryOut)
+async def pull_edge_config(
+    edge_id: str = Path(min_length=1, max_length=128),
+    cell_id: str | None = Query(default=None, alias="cellId"),
+    site_id: UUID | None = Query(default=None, alias="siteId"),
+    tenant_id: UUID = Depends(tenant_scope),
+    _: Principal = Depends(require_permission("config:read")),
+    container: Container = Depends(get_container),
+) -> Any:
+    result = await container.config.deliver(
+        tenant_id,
+        target_type="EDGE",
+        target_id=edge_id,
+        cell_id=cell_id,
+        site_id=site_id,
+        device_id=f"edge:{edge_id}",
+    )
+    if result is None:
+        return Response(status_code=204)
+    return config_delivery_out(result["config"], result["delivery"])

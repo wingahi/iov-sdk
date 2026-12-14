@@ -188,19 +188,30 @@ class DriverNetwork(ApiModel):
     @classmethod
     def _cidrs(cls, values: list[str]) -> list[str]:
         for entry in values:
-            host, sep, port_text = entry.rpartition(":")
-            if not sep:
-                host, port_text = entry, ""
+            text = entry.strip()
+            network = None
+            port_text = ""
             try:
-                network = ipaddress.ip_network(host, strict=False)
-            except ValueError as exc:
-                raise ValueError(f"非法 CIDR: {entry}") from exc
-            if network.prefixlen < 8:
-                raise ValueError(f"禁止过宽网络白名单: {entry}")
-            if port_text:
-                port = int(port_text)
+                network = ipaddress.ip_network(text, strict=False)
+            except ValueError:
+                host, sep, port_text = text.rpartition(":")
+                if not sep or not port_text:
+                    raise ValueError(f"非法 CIDR: {entry}") from None
+                try:
+                    network = ipaddress.ip_network(host, strict=False)
+                except ValueError as exc:
+                    raise ValueError(f"非法 CIDR: {entry}") from exc
+                try:
+                    port = int(port_text)
+                except ValueError as exc:
+                    raise ValueError(f"非法端口: {entry}") from exc
                 if port < 1 or port > 65535:
-                    raise ValueError(f"非法端口: {entry}")
+                    raise ValueError(f"非法端口: {entry}") from None
+            if network.prefixlen == 0 or network.network_address.is_unspecified:
+                raise ValueError(f"禁止全网白名单: {entry}")
+            min_prefix = 48 if isinstance(network, ipaddress.IPv6Network) else 16
+            if network.prefixlen < min_prefix:
+                raise ValueError(f"禁止过宽网络白名单: {entry}")
         return values
 
 
@@ -266,6 +277,96 @@ class DriverUpgradeRequest(ApiModel):
 
 
 # ---------------------------------------------------------------------------
+# 驱动运行时
+# ---------------------------------------------------------------------------
+
+
+class DriverInstanceStart(ApiModel):
+    version: str | None = None
+    cell_id: str | None = Field(default=None, max_length=128)
+    config: dict[str, Any] = Field(default_factory=dict)
+    credential: str | None = Field(default=None, max_length=4096)
+
+    @field_validator("version")
+    @classmethod
+    def _semver(cls, value: str | None) -> str | None:
+        return ensure_semver(value) if value else None
+
+
+class DriverInstanceOut(ApiModel):
+    instance_id: UUID
+    driver_id: UUID
+    version: str
+    cell_id: str
+    state: str
+    container_id: str | None = None
+    restart_count: int = 0
+    image_digest: str | None = None
+    ipc_socket: str | None = None
+    last_health: dict[str, Any] | None = None
+    last_error: str | None = None
+    started_at: datetime | None = None
+    stopped_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class DriverInstanceListOut(ApiModel):
+    items: list[DriverInstanceOut] = Field(default_factory=list)
+
+
+class DriverHealthPoint(ApiModel):
+    ts: datetime
+    state: str
+    metrics: dict[str, Any] = Field(default_factory=dict)
+    restarts: int = 0
+
+
+class DriverHealthOut(ApiModel):
+    instance_id: UUID
+    driver_id: UUID
+    state: str
+    circuit_state: str
+    restarts: int = 0
+    last_health: dict[str, Any] = Field(default_factory=dict)
+    updated_at: datetime | None = None
+    history: list[DriverHealthPoint] = Field(default_factory=list)
+
+
+class DriverInvokeRequest(ApiModel):
+    method: str = Field(min_length=1, max_length=64)
+    params: dict[str, Any] = Field(default_factory=dict)
+    timeout_ms: int = Field(default=5000, ge=1, le=600_000)
+
+
+class DriverInvokeOut(ApiModel):
+    instance_id: UUID
+    method: str
+    result: Any = None
+
+
+class DriverConfigPush(ApiModel):
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class DriverConfigPushOut(ApiModel):
+    instance_id: UUID
+    collection_interval_s: float = 0.0
+    result: Any = None
+
+
+class DriverSubscribeRequest(ApiModel):
+    device_id: UUID
+    event_types: list[str] = Field(default_factory=list, max_length=16)
+
+
+class DriverSubscribeOut(ApiModel):
+    instance_id: UUID
+    device_id: UUID
+    event_types: list[str] = Field(default_factory=list)
+    result: Any = None
+
+
+# ---------------------------------------------------------------------------
 # 配置 / 租户 / 审计
 # ---------------------------------------------------------------------------
 
@@ -299,6 +400,20 @@ class ConfigOut(ApiModel):
     signature: str
     created_at: datetime
     published_at: datetime | None
+
+
+class ConfigDeliveryOut(ApiModel):
+    delivery_id: UUID
+    target_type: Literal["DEVICE", "EDGE"]
+    target_id: str
+    version_id: UUID
+    version: str
+    revision: int
+    scope: ConfigScope
+    payload: dict
+    status: str
+    signature: str
+    delivered_at: datetime
 
 
 class TenantQuotas(ApiModel):
@@ -345,6 +460,30 @@ class AuditExportRequest(ApiModel):
     limit: int = Field(default=1000, ge=1, le=100_000)
 
 
+class SubscriptionBrokerTls(ApiModel):
+    ca_cert_file: str | None = Field(default=None, max_length=1024)
+    client_cert_file: str | None = Field(default=None, max_length=1024)
+    client_key_file: str | None = Field(default=None, max_length=1024)
+    insecure_skip_verify: bool = False
+
+    @model_validator(mode="after")
+    def _cert_pair(self) -> SubscriptionBrokerTls:
+        if bool(self.client_cert_file) != bool(self.client_key_file):
+            raise ValueError("TLS 客户端证书与私钥必须同时提供")
+        return self
+
+
+class SubscriptionBroker(ApiModel):
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(default=1883, ge=1, le=65535)
+    client_id: str | None = Field(default=None, max_length=255)
+    username: str | None = Field(default=None, max_length=255)
+    password: str | None = Field(default=None, max_length=512)
+    # 凭据引用：从 backend 进程环境变量解析密码，避免把明文密钥写入订阅 JSON
+    password_env: str | None = Field(default=None, max_length=255)
+    tls: SubscriptionBrokerTls | None = None
+
+
 class SubscriptionFilter(ApiModel):
     device_types: list[str] = Field(default_factory=list)
     site_ids: list[UUID] = Field(default_factory=list)
@@ -358,6 +497,8 @@ class SubscriptionTarget(ApiModel):
     topic: str | None = Field(default=None, max_length=512)
     url: str | None = Field(default=None, max_length=2048)
     secret: str | None = Field(default=None, max_length=512)
+    qos: int = Field(default=1, ge=0, le=2)
+    broker: SubscriptionBroker | None = None
 
     @model_validator(mode="after")
     def _target(self) -> SubscriptionTarget:
