@@ -1,6 +1,6 @@
 # IOV-SDK 统一设备接入中间件
 
-> 位于设备/网关与业务系统之间，把厂商私有协议、字段、单位、状态码收敛到适配器与映射层。仓库已实现平台核心 REST API、Vue 3 控制台、单机 Docker Compose、种子数据与端到端测试；南向协议网关、驱动 OCI 运行时、多 Cell/Kubernetes 部署未实现。
+> 位于设备/网关与业务系统之间，把厂商私有协议、字段、单位、状态码收敛到适配器与映射层。仓库已实现平台核心 REST API、Vue 3 控制台、单机 Docker Compose、种子数据与端到端测试；南向协议网关（MQTT/HTTP/私有 TCP/SIP/Modbus/OPC UA）已内置但运行时默认关闭；驱动 OCI 运行时（拉取校验、沙箱启停、IPC、崩溃熔断、健康采集）已实现，支持 Docker 与受限进程两种后端；多 Cell/Kubernetes 部署未实现。
 
 ## 简介
 
@@ -11,7 +11,7 @@
 | `backend/` | Python 3.11+ / FastAPI 平台核心：目录、物模型、映射、驱动治理、指令、事件告警、数据查询导出、IAM/租户/审计、可靠性组件 |
 | `frontend/` | Vue 3 + Vite + Element Plus 控制台，15 个路由页面 |
 | `docker-compose.yml` | PostgreSQL、Redis、Redpanda、ClickHouse、SeaweedFS、CRL 同步、bootstrap、backend |
-| `tests/e2e/` | Python 标准库实现的 86 条端到端接口用例 |
+| `tests/e2e/` | Python 标准库实现的 131 条端到端接口/运行时用例 |
 
 配套文档：需求见 [02-需求文档](docs/02-需求文档.md)，设计见 [04-总体设计](docs/04-总体设计.md)（v4.2）与 [05-详细设计](docs/05-详细设计.md)（v1.3），评审见 [06](docs/06-可靠性评审.md)/[07](docs/07-总体设计与详细设计评审.md)/[08](docs/08-需求与设计深度评审.md)/[09-复核检查清单](docs/09-复核检查清单.md)（v1.3），测试用例见 [10-端到端测试用例](docs/10-端到端测试用例.md)。
 
@@ -21,10 +21,10 @@
 
 ## 核心特色
 
-1. **驱动契约与沙箱策略**：异步 Python 驱动 SPI（`info/init/connect/disconnect/collect/write/subscribe/health/dispose`），manifest 描述资源、网络白名单、设备访问与兼容版本。见 [spi.py](backend/src/iov_sdk/modules/driver/spi.py)、[manifest.py](backend/src/iov_sdk/modules/driver/manifest.py)、[policy.py](backend/src/iov_sdk/modules/sandbox/policy.py)。
+1. **驱动契约、沙箱与运行时**：异步 Python 驱动 SPI（`info/init/connect/disconnect/collect/write/subscribe/health/dispose`），manifest 描述资源、网络白名单、设备访问与兼容版本；运行时完成 OCI 拉取/digest 校验、Docker/受限进程沙箱、版本化 IPC、健康采集与崩溃熔断。见 [spi.py](backend/src/iov_sdk/modules/driver/spi.py)、[manifest.py](backend/src/iov_sdk/modules/driver/manifest.py)、[runtime.py](backend/src/iov_sdk/modules/driver/runtime.py)、[sandbox/](backend/src/iov_sdk/modules/sandbox/)。
 2. **物模型与版本化映射**：物模型支持版本与发布；映射编译使用 AST 白名单，执行时逐字段校验类型、单位、枚举，失败写待治理记录。见 [model_service.py](backend/src/iov_sdk/modules/model_service.py)、[compiler.py](backend/src/iov_sdk/modules/mapping/compiler.py)、[engine.py](backend/src/iov_sdk/modules/mapping/engine.py)。
 3. **设备生命周期单一写者**：状态转移集中在一个服务，携带 `reason/actor/epoch`，其他模块只读投影。见 [lifecycle.py](backend/src/iov_sdk/modules/lifecycle.py)。
-4. **指令幂等与 Outbox**：指令支持幂等键与参数哈希，持久化 Outbox 后异步投递；回执按状态机合并，支持取消、超时扫描与迟到回执统计。见 [command/service.py](backend/src/iov_sdk/modules/command/service.py)、[state_machine.py](backend/src/iov_sdk/modules/command/state_machine.py)。
+4. **指令幂等、Outbox 与回执**：指令支持幂等键与参数哈希，持久化 Outbox 后异步投递；设备 mTLS 与网关 `command:reply` 两条回执入口按 commandId/幂等键关联，按状态机合并，支持乱序、去重、取消、超时扫描与迟到回执统计。见 [command/service.py](backend/src/iov_sdk/modules/command/service.py)、[state_machine.py](backend/src/iov_sdk/modules/command/state_machine.py)、[command_reply.py](backend/src/iov_sdk/api/routers/command_reply.py)。
 5. **事件、告警与订阅**：标准事件与告警查询、确认/清除/抑制；订阅支持 MQTT/Webhook，Webhook 出网做私网地址拦截与 HMAC 签名。见 [event_service.py](backend/src/iov_sdk/modules/stream/event_service.py)。
 6. **多租户、RBAC 与审计**：JWT（HS256/JWKS/本地 PEM）与 AK/SK 认证；角色权限矩阵、租户隔离、QPS 配额；审计日志按租户形成 HMAC 哈希链。见 [rbac.py](backend/src/iov_sdk/modules/iam/rbac.py)、[tokens.py](backend/src/iov_sdk/modules/iam/tokens.py)、[audit.py](backend/src/iov_sdk/infra/repo/audit.py)。
 7. **显式失败**：缺少数据库、Redis、Kafka、ClickHouse、S3、签名密钥、Cell/Region 等配置时拒绝启动；依赖不可用返回 `SYS_DEPENDENCY_UNAVAILABLE`；未登记错误码在构造时抛错。见 [settings.py](backend/src/iov_sdk/settings.py)、[errors.py](backend/src/iov_sdk/kernel/errors.py)。
@@ -48,13 +48,13 @@
 
 使用方式：在运维大盘查看 `readyz` 与路由/降级信息；在设备页按状态/站点/Cell 筛选；在映射调试页验证字段转换；在告警页执行确认/清除；在审计页查看哈希链；在导出页创建任务并获取预签名地址（浏览器需能访问 `IOV_S3_PUBLIC_ENDPOINT`）。
 
-仓库没有独立案例子项目、Notebook 或一键业务 Demo；上述种子数据是当前最接近案例教程的资产，[10-端到端测试用例](docs/10-端到端测试用例.md)是测试集合而非业务教学。真实设备案例需南向网关，当前无法完成。
+仓库没有独立案例子项目、Notebook 或一键业务 Demo；上述种子数据是当前最接近案例教程的资产，[10-端到端测试用例](docs/10-端到端测试用例.md)是测试集合而非业务教学。真实设备案例需打开网关运行时并准备外部 Broker/设备；无设备时可用 `simulate=true` 验证编解码。
 
 ## 业务架构
 
 ```mermaid
 flowchart TB
-    DEV[设备 / 网关 / 摄像头] --> GW[协议网关（未实现）]
+    DEV[设备 / 网关 / 摄像头] --> GW[协议网关 MQTT/HTTP/TCP/SIP/Modbus/OPC UA]
     GW -.-> DRV[驱动 SPI + 沙箱策略]
     DRV --> NORM[流式归一]
     NORM --> RP[(Redpanda)]
@@ -145,7 +145,7 @@ docker compose exec -T backend python /app/deploy/verify.py
 | `backend/deploy/seed.py` | 幂等建表、建 Topic/Bucket、写演示数据 | 由 `bootstrap` 执行；可 `docker compose run --rm bootstrap` 重跑 | 可用 |
 | `backend/deploy/verify.py` | 接口、分页、CH/Kafka/S3、审计链、JWT 双模式校验 | `docker compose exec -T backend python /app/deploy/verify.py` | 可用 |
 | `backend/deploy/mint_token.py` | 签发本地 HS256 JWT | 容器内 `python /app/deploy/mint_token.py --tenant-id <uuid> --roles platform_admin` | 可用 |
-| `tests/e2e/run_e2e.py` | 86 条端到端接口用例 | `python3 tests/e2e/run_e2e.py --json-report /tmp/e2e.json` | 可用 |
+| `tests/e2e/run_e2e.py` | 131 条端到端接口/运行时用例 | `python3 tests/e2e/run_e2e.py --json-report /tmp/e2e.json` | 可用 |
 | `modules/testkit/replay.py` | 映射回放与一致性断言 | 作为 Python 库调用 | 仅库 |
 | `backend/migrations/*.sql` | PostgreSQL/ClickHouse DDL | 由 `seed.py` 应用 | 可用 |
 | `GET /metrics` | Prometheus 指标 | 直接抓取 | 可用 |
@@ -264,9 +264,9 @@ curl -X POST http://127.0.0.1:8081/v1/drivers \
   --data @manifest.json
 ```
 
-接口：注册 `POST /v1/drivers`；列表/详情 `GET /v1/drivers`、`GET /v1/drivers/{id}`；灰度升级 `POST /v1/drivers/{id}/upgrade`（`{"version":"1.1.0","percent":10}`）；回滚 `POST /v1/drivers/{id}/rollback`。
+接口：注册 `POST /v1/drivers`；列表/详情 `GET /v1/drivers`、`GET /v1/drivers/{id}`；灰度升级 `POST /v1/drivers/{id}/upgrade`（`{"version":"1.1.0","percent":10}`）；回滚 `POST /v1/drivers/{id}/rollback`。运行时：`POST/GET /v1/drivers/{id}/instances`；`GET /v1/driver-instances/{id}`、`POST .../{id}/restart|stop|invoke`、`GET .../{id}/health`。
 
-**未实现**：拉取 OCI 镜像、启动容器、建立 IPC、崩溃熔断、健康采集均未实现；`CrashGuard` 只是策略对象。驱动可以注册成功，但不会在本仓库中被加载执行。
+**运行时**：`modules/driver/runtime.py` 与 `modules/sandbox/` 完成 OCI 拉取与 digest 校验、Docker/受限进程沙箱、Unix socket 版本化 IPC、健康采集、异常退出自动拉起与连续 5 次崩溃熔断（设备投影 `DEGRADED`）。本地 compose 默认使用 `process` 后端（`IOV_DRIVER_RUNTIME_BACKEND=process`），生产切换 `docker` 并挂载 `/var/run/docker.sock`；配置见 [iov.env.example](backend/deploy/iov.env.example)。真实厂商 SDK 镜像与外部 registry 需自行提供。
 
 ## 平台介绍
 
@@ -286,16 +286,17 @@ IOV-SDK 面向交通物联网、智慧病房、楼宇等场景，位于设备与
 | 设备目录 CRUD、标签、版本、替换、导入/导出 | 已实现 | REST + 控制台 |
 | 物模型版本/发布 | 已实现 | 版本不可变 |
 | 映射创建/校验/执行 | 已实现 | AST 白名单、类型/枚举校验 |
-| 驱动注册/升级/回滚/manifest 校验 | 已实现 | 仅治理面，不含运行时 |
-| 指令创建/幂等/Outbox/超时/取消 | 已实现 | 真实回执需网关 |
+| 驱动注册/升级/回滚/manifest 校验 | 已实现 | 治理面 + 运行时沙箱 |
+| 指令创建/幂等/Outbox/超时/取消/回执接入 | 已实现 | 设备 mTLS 与网关 JWT 双通道；Kafka `cmd_reply` 消费者未实现 |
 | 事件/告警/订阅 | 部分实现 | 查询与订阅 CRUD 可用；原始报文消费默认关闭 |
 | 数据查询/导出 | 已实现 | 热 ClickHouse + 冷 S3 Parquet；跨 Cell 为单客户端模拟 |
 | JWT/AK-SK/RBAC/租户隔离/审计链 | 已实现 | 见 IAM 模块 |
 | 连接寻址/路由/降级/Cell 接管 | 部分实现 | 单进程骨架，无真实多 Cell 演练 |
 | 管理控制台 | 已实现 | JWT 粘贴登录，无 OIDC 登录页 |
-| MQTT/HTTP/私有 TCP/SIP/GB28181/Modbus/OPC UA 网关 | 未实现 | 设计中定义，代码中没有 |
-| 驱动 OCI 运行时、IPC、沙箱执行 | 未实现 | 只有策略校验 |
-| 边缘代理交付物 | 未实现 | `edge` 目录仅为库代码 |
+| MQTT/HTTP/私有 TCP/SIP/GB28181/Modbus/OPC UA 网关 | 已实现 | `modules/gateway` + `/v1/gateways/*`；`IOV_RUN_GATEWAYS` 默认关闭，`simulate=true` 可离线联调；SIP 仅信令面、OPC UA 仅 SecurityPolicy#None |
+| 平台直收设备数据（HTTP/MQTT） | 已实现 | `modules/ingest` + `/v1/ingest/*`；HTTP 设备凭据直报、EMQX 鉴权/ACL 钩子与 MQTT 桥接写 `iov.raw`；平台不内置 Broker |
+| 驱动 OCI 运行时、IPC、沙箱执行 | 已实现 | Docker/受限进程后端；本地 compose 用 process 后端，真实 registry 与内核级隔离需额外环境 |
+| 边缘代理 | 部分实现 | 本地归一/单位/时序、阈值告警、断网补传与 `/v1/edges/*` API 已实现；打包、部署与 OTA 未实现 |
 | 测试工具（协议模拟、驱动测试报告） | 部分实现 | 只有映射回放库 |
 | Kubernetes/Helm/多地域/灾备 | 未实现 | 只有单机 Compose |
 | 规则引擎、计费、视频媒体平面 | 不做 | 需求明确为非目标 |
@@ -374,22 +375,29 @@ curl -s "http://127.0.0.1:8081/v1/connection/address?protocol=mqtt5&deviceId=c9b
 curl -s -H "Authorization: Bearer $TOKEN" \
   "http://127.0.0.1:8081/v1/devices?limit=5" | python3 -m json.tool
 
-# 5. 下发指令（真实网关未实现，不会收到设备回执）
+# 5. 下发指令
 DEVICE_ID=90507f94-0276-56ea-8266-1f2b06661664   # dev-th-0001
+COMMAND_ID=$(curl -s -X POST \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"service":"calibrate","params":{"offset":0.5},"timeoutMs":10000,"idempotencyKey":"demo-calibrate-1"}' \
+  "http://127.0.0.1:8081/v1/devices/$DEVICE_ID/commands" | python3 -c 'import json,sys; print(json.load(sys.stdin)["commandId"])')
+
+# 6. 上报回执（网关/运营侧；设备侧走 /v1/device-access/command-replies + mTLS）
 curl -s -X POST \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"service":"calibrate","params":{"offset":0.5},"timeout_ms":10000,"idempotency_key":"demo-calibrate-1"}' \
-  "http://127.0.0.1:8081/v1/devices/$DEVICE_ID/commands" | python3 -m json.tool
+  -d '{"state":"succeeded","replyId":"demo-reply-1"}' \
+  "http://127.0.0.1:8081/v1/devices/$DEVICE_ID/commands/$COMMAND_ID/replies" | python3 -m json.tool
 
-# 6. 查询告警与审计
+# 7. 查询告警与审计
 curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8081/v1/alarms?limit=5" | python3 -m json.tool
 curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8081/v1/audit-logs?limit=5" | python3 -m json.tool
 
-# 7. 打开控制台
+# 8. 打开控制台
 cd frontend && npm ci && npm run dev   # http://127.0.0.1:5173，粘贴第 2 步 token
 
-# 8. 一键回归
+# 9. 一键回归
 cd ..
 python3 tests/e2e/run_e2e.py \
   --base-url http://127.0.0.1:8081 \

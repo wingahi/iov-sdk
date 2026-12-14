@@ -1,5 +1,13 @@
 # IOV-SDK 运行配置样例（对应《05-详细设计》附录 A）
 # 平台核心通过环境变量加载配置，前缀 IOV_；本文件作为配置基线说明与校验依据。
+command:
+  offline_policy: queue
+  idempotency_ttl_days: 7
+  queue_ttl_s: 3600
+  max_attempts: 5
+  timeout_s: 10
+  reply_clock_skew_s: 300
+
 routing:
   table_pull_interval_s: 30
   max_staleness_s: 300
@@ -54,6 +62,15 @@ capacity:
   ch_rows_per_node: 200000
   emqx_per_node: 500000
 
+raw_consumer:
+  run_consumers: false
+  policy_cache_s: 30
+  store_marker_ttl_s: 604800
+  restart_backoff_s: 1
+  restart_backoff_max_s: 30
+  stop_grace_s: 15
+  object_store_lifecycle_days: 30
+
 retention:
   raw_days: 30
   telemetry_hot_days: 30
@@ -68,6 +85,86 @@ region:
   autonomy_on_partition: true
   replication_lag_alert_s: 60
   reconcile_batch: 10000
+
+driver_runtime:
+  enabled: true
+  backend: docker            # docker（生产）| process（本地/CI，无 Docker daemon）
+  docker_socket: /var/run/docker.sock
+  ipc_dir: /var/run/iov-sdk/drivers
+  ipc_host_dir: /var/run/iov-sdk/drivers
+  log_dir: /var/log/iov-sdk/drivers
+  state_dir: /var/lib/iov-sdk/drivers
+  pull_policy: always        # always | if_not_present | never
+  max_instances_per_cell: 100
+  egress_network: ""         # manifest 声明网络白名单时必须提供受限 egress 网络
+  oci:
+    verify_digest: true
+    insecure_registries: []
+    username: ""
+    password: ""
+    timeout_s: 60
+  health:
+    interval_s: 15
+    timeout_s: 5
+    failure_threshold: 3
+    start_timeout_s: 60
+  restart:
+    threshold: 5             # 连续崩溃进入熔断
+    backoff_min_s: 0.5
+    backoff_max_s: 30
+    jitter_s: 0.5
+    circuit_open_s: 30
+    circuit_recovery_s: 60
+  container:
+    readonly_rootfs: true
+    tmpfs_mib: 64
+
+# 北向订阅 MQTT 投递（target.broker 缺省时使用）
+northbound:
+  mqtt:
+    host: ""                 # 为空时要求订阅 target.broker.host
+    port: 1883
+    client_id: iov-northbound
+    username: ""
+    password: ""             # 生产由 KMS/Vault 注入；订阅可用 passwordEnv 引用环境变量
+    qos: 1                   # 0 | 1 | 2
+    keepalive_s: 30
+    connect_timeout_s: 5
+    publish_timeout_s: 5
+    reconnect_min_delay_s: 1
+    reconnect_max_delay_s: 30
+    max_attempts: 3
+    retry_backoff_s: 0.5
+    tls:
+      ca_file: ""
+      cert_file: ""
+      key_file: ""
+      insecure: false
+  webhook:
+    timeout_s: 5             # 单次投递超时
+    max_attempts: 3          # 含首次投递；指数退避重试
+    retry_backoff_s: 0.5     # 退避基数
+  dlq:
+    replay_batch_limit: 100  # 单次批量重放上限
+  inbound:
+    max_body_bytes: 1048576  # 单次入站报文上限；超限返回 INBOUND_PAYLOAD_TOO_LARGE
+    clock_skew_s: 300        # 回调配置未指定时间窗时的默认值，也是上限
+    nonce_ttl_s: 300         # nonce 防重放键在 Redis 的保留时长
+  stream:
+    heartbeat_s: 15          # WebSocket/SSE/gRPC 心跳间隔
+    queue_size: 1000         # 单连接有界队列；满则背压断开
+    max_events_per_s: 100    # 单连接令牌桶；0 表示不限
+    max_connections: 10000
+    max_connections_per_tenant: 1000
+    replay_buffer: 256       # SSE Last-Event-ID 内存环形缓冲
+    retry_ms: 3000           # SSE retry 建议值
+  grpc:
+    enabled: false           # 与 HTTP 端口分离的北向 gRPC 入口
+    host: "0.0.0.0"
+    port: 9090
+    max_connections: 10000
+    shutdown_grace_s: 5
+
 
 # 基础设施连接（实现层配置，不属于 04/05 的架构口径）
 infrastructure:

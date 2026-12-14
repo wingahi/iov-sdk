@@ -9,6 +9,8 @@
 *.env
 !*.env.example
 backend/deploy/iov.env
+# 本地生成的设备 CA 私钥/证书，不入库
+backend/deploy/certs/
 
 # Python
 __pycache__/

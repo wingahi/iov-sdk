@@ -8,6 +8,10 @@ x-backend: &backend
     - ./backend/deploy/iov.env
   volumes:
     - ./backend/deploy:/app/deploy
+    - ./tests/fixtures:/opt/iov-driver-fixtures:ro
+    # 驱动 IPC socket 与日志目录：Docker 后端需要把同一宿主机路径绑定进驱动容器
+    - ./backend/deploy/driver-ipc:/var/run/iov-sdk/drivers
+    - ./backend/deploy/driver-logs:/var/log/iov-sdk/drivers
 
 services:
   postgres:
@@ -115,6 +119,30 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # 平台直收设备数据的 MQTT Broker：设备身份与主题权限由后端 HTTP 钩子校验
+  emqx:
+    image: emqx/emqx:5.8.6
+    environment:
+      EMQX_NODE_NAME: emqx@127.0.0.1
+      EMQX_DASHBOARD__DEFAULT_PASSWORD: iov-dev-emqx
+      # EMQX 5.8 的 authentication.body 不支持逐键 env 覆盖，需整体以 HOCON 注入
+      EMQX_AUTHENTICATION: '[{mechanism=password_based,backend=http,method=post,url="http://backend:8080/v1/ingest/mqtt/auth",body={clientid="$${clientid}",username="$${username}",password="$${password}"}}]'
+      EMQX_AUTHORIZATION__NO_MATCH: deny
+      EMQX_AUTHORIZATION__SOURCES__1__TYPE: http
+      EMQX_AUTHORIZATION__SOURCES__1__ENABLE: "true"
+      EMQX_AUTHORIZATION__SOURCES__1__URL: http://backend:8080/v1/ingest/mqtt/acl
+      EMQX_AUTHORIZATION__SOURCES__1__METHOD: post
+      EMQX_AUTHORIZATION__SOURCES__1__BODY__USERNAME: "$${username}"
+      EMQX_AUTHORIZATION__SOURCES__1__BODY__TOPIC: "$${topic}"
+      EMQX_AUTHORIZATION__SOURCES__1__BODY__ACTION: "$${action}"
+    ports:
+      - "1883:1883"
+    healthcheck:
+      test: ["CMD-SHELL", "emqx ctl status >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
   # 一次性初始化：建表、建 Kafka Topic、建 S3 Bucket、写入可重复执行的模拟数据
   bootstrap:
     <<: *backend
@@ -139,7 +167,21 @@ services:
         condition: service_completed_successfully
     ports:
       - "8081:8080"
+      # 北向 gRPC 服务端入口（容器内 9090）
+      - "9091:9090"
     restart: unless-stopped
+    environment:
+      IOV_NORTHBOUND_GRPC_ENABLED: "true"
+      IOV_NORTHBOUND_GRPC_HOST: "0.0.0.0"
+      IOV_NORTHBOUND_GRPC_PORT: "9090"
+      # 本地/CI 无 Docker socket 时使用资源受限的进程沙箱；生产改为 docker 并挂载 docker.sock
+      IOV_DRIVER_RUNTIME_BACKEND: process
+      IOV_DRIVER_RUNTIME_PROCESS_ROOT: /opt/iov-driver-fixtures
+      IOV_DRIVER_RUNTIME_PULL_POLICY: never
+      IOV_DRIVER_OCI_VERIFY: "false"
+      IOV_DRIVER_RUNTIME_IPC_DIR: /tmp/iov-sdk-driver-ipc
+      IOV_DRIVER_RUNTIME_LOG_DIR: /tmp/iov-sdk-driver-logs
+      IOV_DRIVER_RUNTIME_STATE_DIR: /tmp/iov-sdk-driver-state
 
 volumes:
   pgdata:

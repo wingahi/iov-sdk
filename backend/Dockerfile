@@ -10,13 +10,13 @@ WORKDIR /app
 # 依赖均提供 cp311 manylinux wheel，无需本地编译工具链
 COPY pyproject.toml ./
 COPY src ./src
-RUN pip install --no-cache-dir --retries 10 --timeout 30 \
-    -i https://mirrors.aliyun.com/pypi/simple/ \
-    --trusted-host mirrors.aliyun.com .
+RUN pip install --no-cache-dir --retries 10 --timeout 60 \
+    -i https://mirrors.cloud.tencent.com/pypi/simple \
+    --trusted-host mirrors.cloud.tencent.com .
 
 COPY migrations ./migrations
 COPY deploy ./deploy
 
-EXPOSE 8080
+EXPOSE 8080 9090
 
 CMD ["iov-api"]
