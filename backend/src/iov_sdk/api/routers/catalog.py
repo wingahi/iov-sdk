@@ -17,9 +17,10 @@ from iov_sdk.api.deps import (
     require_permission,
     tenant_scope,
 )
-from iov_sdk.api.serializers import dump, import_task_out, to_model
+from iov_sdk.api.serializers import dump, import_task_out, lifecycle_out, to_model
 from iov_sdk.contracts.catalog import (
     DeviceCreate,
+    DeviceLifecycleOut,
     DeviceListOut,
     DeviceModelCreate,
     DeviceModelOut,
@@ -210,6 +211,28 @@ async def delete_device(
 ) -> DeviceOut:
     row = await container.registry.delete_device(tenant_id, device_id, actor=principal.subject)
     return to_model(DeviceOut, row)
+
+
+@router.post("/devices/{device_id}/activate", response_model=DeviceLifecycleOut)
+async def activate_device(
+    device_id: UUID,
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("device:activate")),
+    container: Container = Depends(get_container),
+) -> DeviceLifecycleOut:
+    row = await container.lifecycle.activate(tenant_id, device_id, actor=principal.subject)
+    return lifecycle_out(row)
+
+
+@router.post("/devices/{device_id}/heartbeat", response_model=DeviceLifecycleOut)
+async def device_heartbeat(
+    device_id: UUID,
+    tenant_id: UUID = Depends(tenant_scope),
+    _: Principal = Depends(require_permission("device:heartbeat")),
+    container: Container = Depends(get_container),
+) -> DeviceLifecycleOut:
+    row = await container.lifecycle.heartbeat(tenant_id, device_id)
+    return lifecycle_out(row)
 
 
 @router.post("/devices/{device_id}/tags")

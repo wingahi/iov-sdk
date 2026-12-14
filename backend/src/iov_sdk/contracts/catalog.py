@@ -109,6 +109,17 @@ class TagCreate(ApiModel):
     value: str = Field(max_length=512)
 
 
+class DeviceLifecycleOut(ApiModel):
+    device_id: UUID
+    status: DeviceStatus
+    last_heartbeat_at: datetime | None
+    heartbeat_interval_s: int
+    activated_at: datetime | None
+    cell_id: str
+    epoch: int
+    server_time: datetime
+
+
 class DeviceVersionsOut(ApiModel):
     device_id: UUID
     driver_version: str | None

@@ -12,7 +12,11 @@ import json
 from typing import Any
 from uuid import UUID
 
-from iov_sdk.infra.repo import AuditRepository, ConfigVersionRepository
+from iov_sdk.infra.repo import (
+    AuditRepository,
+    ConfigDeliveryRepository,
+    ConfigVersionRepository,
+)
 from iov_sdk.kernel import parse_semver, stable_ratio
 from iov_sdk.kernel.errors import AppError, ErrorCode
 from iov_sdk.settings import Settings
@@ -20,9 +24,14 @@ from iov_sdk.settings import Settings
 
 class ConfigService:
     def __init__(
-        self, repo: ConfigVersionRepository, audit: AuditRepository, settings: Settings
+        self,
+        repo: ConfigVersionRepository,
+        delivery_repo: ConfigDeliveryRepository,
+        audit: AuditRepository,
+        settings: Settings,
     ) -> None:
         self._repo = repo
+        self._delivery_repo = delivery_repo
         self._audit = audit
         self._settings = settings
 
@@ -108,20 +117,53 @@ class ConfigService:
         return restored
 
     async def desired_for(
-        self, tenant_id: UUID, *, cell_id: str | None, site_id: UUID | None, device_id: UUID
+        self,
+        tenant_id: UUID,
+        *,
+        cell_id: str | None,
+        site_id: UUID | None,
+        device_id: UUID | str,
     ) -> dict[str, Any] | None:
         latest = await self._repo.latest(tenant_id)
         if latest is None:
             return None
         scope = latest["scope"]
-        if scope.get("cellId") and cell_id and scope["cellId"] != cell_id:
+        scope_cell = _scope_value(scope, "cellId", "cell_id")
+        scope_site = _scope_value(scope, "siteId", "site_id")
+        if scope_cell and cell_id and scope_cell != cell_id:
             return None
-        if scope.get("siteId") and site_id and str(scope["siteId"]) != str(site_id):
+        if scope_site and site_id and str(scope_site) != str(site_id):
             return None
         percent = int(scope.get("percent", 100))
         if percent < 100 and stable_ratio(str(device_id)) * 100 >= percent:
             return None
         return latest
+
+    async def deliver(
+        self,
+        tenant_id: UUID,
+        *,
+        target_type: str,
+        target_id: str,
+        cell_id: str | None,
+        site_id: UUID | None,
+        device_id: UUID | str,
+    ) -> dict[str, Any] | None:
+        """按目标范围选择期望配置，并记录一次下发（拉取式）。"""
+        desired = await self.desired_for(
+            tenant_id, cell_id=cell_id, site_id=site_id, device_id=device_id
+        )
+        if desired is None:
+            return None
+        delivery = await self._delivery_repo.record(
+            tenant_id,
+            target_type=target_type,
+            target_id=target_id,
+            version_id=desired["version_id"],
+            version=desired["version"],
+            revision=int(desired["revision"]),
+        )
+        return {"config": desired, "delivery": delivery}
 
     @staticmethod
     def detect_drift(desired: Any, actual: Any, prefix: str = "") -> list[dict[str, Any]]:
@@ -140,3 +182,11 @@ class ConfigService:
         if desired != actual:
             drift.append({"path": prefix, "expected": desired, "actual": actual})
         return drift
+
+
+def _scope_value(scope: dict[str, Any], camel: str, snake: str) -> Any:
+    """兼容 config_version.scope 的两种键风格（发布入库为 snake，外部可能为 camel）。"""
+    if camel in scope:
+        return scope.get(camel)
+    return scope.get(snake)
+

@@ -367,7 +367,9 @@ class DeviceRegistryRepository:
     ) -> dict[str, Any] | None:
         args: list[Any] = [tenant_id, device_id, status, reason]
         sql = """
-            UPDATE device SET status=$3, updated_at=now(), last_error=$4
+            UPDATE device SET status=$3, updated_at=now(), last_error=$4,
+                activated_at = CASE WHEN $3 = 'ACTIVE' THEN COALESCE(activated_at, now())
+                                    ELSE activated_at END
             WHERE tenant_id=$1 AND device_id=$2 AND deleted_at IS NULL
         """
         if epoch is not None:
@@ -382,6 +384,7 @@ class DeviceRegistryRepository:
             """
             UPDATE device
             SET status = CASE WHEN status IN ('REGISTERED','OFFLINE') THEN 'ACTIVE' ELSE status END,
+                activated_at = COALESCE(activated_at, now()),
                 last_heartbeat_at = now(),
                 updated_at = now()
             WHERE tenant_id=$1 AND device_id=$2 AND deleted_at IS NULL
