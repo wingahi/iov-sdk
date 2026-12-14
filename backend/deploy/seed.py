@@ -30,6 +30,7 @@ from botocore.exceptions import ClientError
 
 from iov_sdk.infra import ClickHouseClient, Postgres
 from iov_sdk.infra.repo.audit import AuditRepository
+from iov_sdk.modules.iam import ensure_ca_files
 from iov_sdk.settings import Settings
 
 APP_DIR = Path(__file__).resolve().parent.parent
@@ -61,7 +62,20 @@ async def run_pg_sql(conn: asyncpg.Connection, sql_text: str) -> None:
 async def ensure_postgres(dsn: str) -> None:
     conn = await asyncpg.connect(dsn)
     try:
-        for version in ("001_init.sql",):
+        for version in (
+            "001_init.sql",
+            "003_lifecycle_config_delivery.sql",
+            "004_device_certificates.sql",
+            "005_edge_agent.sql",
+            "006_command_reply.sql",
+            "007_driver_runtime.sql",
+            "008_device_ingest.sql",
+            "009_gateway_protocols.sql",
+            "010_northbound_dlq_replay.sql",
+            "012_inbound_webhook.sql",
+            "013_api_credential_lifecycle.sql",
+            "014_raw_consumption.sql",
+        ):
             path = MIGRATIONS / version
             await run_pg_sql(conn, path.read_text(encoding="utf-8"))
             log(f"applied PostgreSQL migration {version}")
@@ -69,17 +83,29 @@ async def ensure_postgres(dsn: str) -> None:
         await conn.close()
 
 
+def ensure_device_ca(settings: Settings) -> None:
+    if settings.device_ca_cert_pem and settings.device_ca_key_pem:
+        log("device CA loaded from inline PEM")
+        return
+    if not (settings.device_ca_cert_file and settings.device_ca_key_file):
+        raise RuntimeError("设备 CA 未配置：需要 IOV_DEVICE_CA_CERT_FILE / IOV_DEVICE_CA_KEY_FILE")
+    ca = ensure_ca_files(settings.device_ca_cert_file, settings.device_ca_key_file)
+    log(f"device CA ready subject={ca.certificate.subject.rfc4514_string()} "
+        f"fingerprint={ca.fingerprint_sha256}")
+
+
 async def ensure_clickhouse(settings: Settings) -> None:
     client = ClickHouseClient(settings, database="default")
     try:
-        text = (MIGRATIONS / "002_clickhouse.sql").read_text(encoding="utf-8")
-        for statement in text.split(";"):
-            body = "\n".join(
-                line for line in statement.splitlines() if not line.strip().startswith("--")
-            ).strip()
-            if body:
-                await client.command(body)
-        log("applied ClickHouse migration 002_clickhouse.sql")
+        for version in ("002_clickhouse.sql", "011_clickhouse_event_dlq.sql"):
+            text = (MIGRATIONS / version).read_text(encoding="utf-8")
+            for statement in text.split(";"):
+                body = "\n".join(
+                    line for line in statement.splitlines() if not line.strip().startswith("--")
+                ).strip()
+                if body:
+                    await client.command(body)
+            log(f"applied ClickHouse migration {version}")
     finally:
         await client.close()
 
@@ -351,7 +377,7 @@ async def seed_relational(db: Postgres, settings: Settings) -> None:
                     "runtime": f"oci://registry.local/iov/{proto_slug}:{version}",
                     "ipcVersion": "1.0",
                     "resources": {"cpu": "0.5", "memory": "512Mi"},
-                    "network": {"allow": ["10.0.0.0/8:1883"]},
+                    "network": {"allow": ["10.20.0.0/24:1883"]},
                     "deviceAccess": {"serial": [], "usb": []},
                     "compatibility": {"platform": ">=4.2.0", "models": []},
                     "signature": {"alg": "hmac-sha256", "value": "seed-signature"},
@@ -997,6 +1023,7 @@ async def main() -> None:
     settings = Settings()
     settings.validate_for_runtime()
     log("waiting for dependencies")
+    ensure_device_ca(settings)
     await ensure_postgres(settings.database_dsn)
     await ensure_clickhouse(settings)
     await ensure_kafka(settings.kafka_brokers)
