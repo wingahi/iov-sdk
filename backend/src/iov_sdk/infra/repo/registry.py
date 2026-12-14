@@ -15,8 +15,8 @@ from iov_sdk.kernel import (
     encode_cursor,
     page_size,
     parse_cursor_time,
+    uuid7,
 )
-from iov_sdk.kernel import uuid7
 
 
 def _device_row(row: asyncpg.Record | None) -> dict[str, Any] | None:
@@ -62,9 +62,7 @@ class DeviceRegistryRepository:
         return dict(row)
 
     async def get_vendor(self, tenant_id: UUID, vendor_id: UUID) -> dict[str, Any] | None:
-        row = await self._db.fetchrow(
-            "SELECT * FROM vendor WHERE tenant_id=$1 AND vendor_id=$2", tenant_id, vendor_id
-        )
+        row = await self._db.fetchrow("SELECT * FROM vendor WHERE tenant_id=$1 AND vendor_id=$2", tenant_id, vendor_id)
         return dict(row) if row else None
 
     async def list_vendors(
@@ -93,9 +91,7 @@ class DeviceRegistryRepository:
         return self._paginate([dict(r) for r in rows], size)
 
     # --------------------------------------------------------- device_model
-    async def create_device_model(
-        self, tenant_id: UUID, payload: dict[str, Any]
-    ) -> dict[str, Any]:
+    async def create_device_model(self, tenant_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
         model_id = uuid7()
         row = await self._db.fetchrow(
             """
@@ -129,9 +125,7 @@ class DeviceRegistryRepository:
             clauses.append(f"vendor_id=${len(args)}")
         if cursor_data:
             args.extend([parse_cursor_time(cursor_data["createdAt"]), UUID(cursor_data["id"])])
-            clauses.append(
-                f"(created_at, model_id) < (${len(args) - 1}::timestamptz, ${len(args)}::uuid)"
-            )
+            clauses.append(f"(created_at, model_id) < (${len(args) - 1}::timestamptz, ${len(args)}::uuid)")
         args.append(size + 1)
         sql = (
             "SELECT * FROM device_model WHERE "
@@ -216,9 +210,7 @@ class DeviceRegistryRepository:
             clauses.append(f"cell_id=${len(args)}")
         if cursor_data:
             args.extend([parse_cursor_time(cursor_data["createdAt"]), UUID(cursor_data["id"])])
-            clauses.append(
-                f"(created_at, device_id) < (${len(args) - 1}::timestamptz, ${len(args)}::uuid)"
-            )
+            clauses.append(f"(created_at, device_id) < (${len(args) - 1}::timestamptz, ${len(args)}::uuid)")
         args.append(size + 1)
         sql = (
             "SELECT * FROM device WHERE "
@@ -330,9 +322,7 @@ class DeviceRegistryRepository:
         }
 
     # --------------------------------------------------------------- lease
-    async def upsert_lease(
-        self, tenant_id: UUID, device_id: UUID, cell_id: str, epoch: int
-    ) -> dict[str, Any] | None:
+    async def upsert_lease(self, tenant_id: UUID, device_id: UUID, cell_id: str, epoch: int) -> dict[str, Any] | None:
         row = await self._db.fetchrow(
             """
             INSERT INTO device_lease (tenant_id, device_id, cell_id, epoch, lease_expiry)
@@ -448,9 +438,7 @@ class DeviceRegistryRepository:
         )
 
     async def get_import_task(self, tenant_id: UUID, task_id: UUID) -> dict[str, Any] | None:
-        row = await self._db.fetchrow(
-            "SELECT * FROM import_task WHERE tenant_id=$1 AND task_id=$2", tenant_id, task_id
-        )
+        row = await self._db.fetchrow("SELECT * FROM import_task WHERE tenant_id=$1 AND task_id=$2", tenant_id, task_id)
         return dict(row) if row else None
 
     # -------------------------------------------------------------- helpers
@@ -461,6 +449,4 @@ class DeviceRegistryRepository:
         page_rows = rows[:size]
         last = page_rows[-1]
         field = "device_id" if "device_id" in last else "model_id" if "model_id" in last else "vendor_id"
-        return page_rows, encode_cursor(
-            {"createdAt": cursor_time(last["created_at"]), "id": str(last[field])}
-        )
+        return page_rows, encode_cursor({"createdAt": cursor_time(last["created_at"]), "id": str(last[field])})

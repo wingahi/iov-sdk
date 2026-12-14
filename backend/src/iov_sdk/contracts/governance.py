@@ -11,7 +11,6 @@ from pydantic import Field, field_validator, model_validator
 
 from iov_sdk.contracts.common import AlertLevel, ApiModel, ensure_semver
 
-
 # ---------------------------------------------------------------------------
 # 物模型
 # ---------------------------------------------------------------------------

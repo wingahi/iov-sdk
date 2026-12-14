@@ -53,18 +53,14 @@ class MqttIngestBridge:
             client_id=self._settings.mqtt_client_id,
             protocol=mqtt.MQTTv311,
         )
-        client.username_pw_set(
-            self._settings.mqtt_bridge_username, self._settings.mqtt_bridge_password
-        )
+        client.username_pw_set(self._settings.mqtt_bridge_username, self._settings.mqtt_bridge_password)
         client.on_connect = self._on_connect
         client.on_disconnect = self._on_disconnect
         client.on_message = self._on_message
         client.reconnect_delay_set(min_delay=1, max_delay=30)
         self._client = client
         try:
-            client.connect_async(
-                self._settings.mqtt_host, self._settings.mqtt_port, keepalive=30
-            )
+            client.connect_async(self._settings.mqtt_host, self._settings.mqtt_port, keepalive=30)
             client.loop_start()
         except (OSError, ValueError):
             logger.exception("MQTT 桥接启动失败，将按重连策略继续尝试")
@@ -125,9 +121,7 @@ class MqttIngestBridge:
         self._connected = False
         logger.warning("MQTT 桥接连接断开: %s", reason_code)
 
-    def _on_message(
-        self, client: mqtt.Client, userdata: Any, message: mqtt.MQTTMessage
-    ) -> None:
+    def _on_message(self, client: mqtt.Client, userdata: Any, message: mqtt.MQTTMessage) -> None:
         loop = self._loop
         if loop is None:
             return
@@ -167,9 +161,7 @@ class MqttIngestBridge:
             return
         tenant_id, device_type, device_id, kind = parsed
         try:
-            principal = await self._service.principal_for_topic(
-                tenant_id, device_type, device_id
-            )
+            principal = await self._service.principal_for_topic(tenant_id, device_type, device_id)
             data = json.loads(payload.decode("utf-8"))
             messages = _parse_messages(data)
             await self._service.accept_mqtt(principal, messages, topic_kind=kind)

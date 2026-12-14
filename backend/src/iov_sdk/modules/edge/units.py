@@ -11,8 +11,18 @@ from typing import Any
 # 每个量纲以规范单位（``None`` 为基准）表示；换算公式：value * factor + offset。
 # temperature 需要偏移量，单独处理；其余为线性比例。
 _LINEAR: dict[str, tuple[str, dict[str, float]]] = {
-    "pressure": ("Pa", {"pa": 1.0, "kpa": 1_000.0, "mpa": 1_000_000.0, "bar": 100_000.0,
-                        "mbar": 100.0, "hpa": 100.0, "mmhg": 133.322387415}),
+    "pressure": (
+        "Pa",
+        {
+            "pa": 1.0,
+            "kpa": 1_000.0,
+            "mpa": 1_000_000.0,
+            "bar": 100_000.0,
+            "mbar": 100.0,
+            "hpa": 100.0,
+            "mmhg": 133.322387415,
+        },
+    ),
     "length": ("m", {"m": 1.0, "cm": 0.01, "mm": 0.001, "km": 1_000.0}),
     "mass": ("kg", {"kg": 1.0, "g": 0.001, "mg": 0.000001, "t": 1_000.0}),
     "volume": ("L", {"l": 1.0, "ml": 0.001, "m3": 1_000.0}),
@@ -23,36 +33,89 @@ _LINEAR: dict[str, tuple[str, dict[str, float]]] = {
 
 _ALIASES = {
     # temperature
-    "c": "c", "°c": "c", "℃": "c", "celsius": "c",
-    "f": "f", "°f": "f", "℉": "f", "fahrenheit": "f",
-    "k": "k", "kelvin": "k",
+    "c": "c",
+    "°c": "c",
+    "℃": "c",
+    "celsius": "c",
+    "f": "f",
+    "°f": "f",
+    "℉": "f",
+    "fahrenheit": "f",
+    "k": "k",
+    "kelvin": "k",
     # pressure
-    "pa": "pa", "kpa": "kpa", "mpa": "mpa", "bar": "bar", "mbar": "mbar",
-    "hpa": "hpa", "mmhg": "mmhg", "mm_hg": "mmhg",
+    "pa": "pa",
+    "kpa": "kpa",
+    "mpa": "mpa",
+    "bar": "bar",
+    "mbar": "mbar",
+    "hpa": "hpa",
+    "mmhg": "mmhg",
+    "mm_hg": "mmhg",
     # length
-    "m": "m", "cm": "cm", "mm": "mm", "km": "km",
+    "m": "m",
+    "cm": "cm",
+    "mm": "mm",
+    "km": "km",
     # mass
-    "kg": "kg", "g": "g", "mg": "mg", "t": "t", "ton": "t",
+    "kg": "kg",
+    "g": "g",
+    "mg": "mg",
+    "t": "t",
+    "ton": "t",
     # volume
-    "l": "l", "ml": "ml", "m3": "m3", "m³": "m3",
+    "l": "l",
+    "ml": "ml",
+    "m3": "m3",
+    "m³": "m3",
     # speed
-    "m/s": "m/s", "mps": "m/s", "km/h": "km/h", "kph": "km/h", "mph": "mph",
+    "m/s": "m/s",
+    "mps": "m/s",
+    "km/h": "km/h",
+    "kph": "km/h",
+    "mph": "mph",
     # percent / time
-    "%": "%", "percent": "%", "s": "s", "sec": "s", "ms": "ms", "min": "min", "h": "h",
+    "%": "%",
+    "percent": "%",
+    "s": "s",
+    "sec": "s",
+    "ms": "ms",
+    "min": "min",
+    "h": "h",
 }
 
 # 同一符号在不同量纲的歧义（如 ``m`` 既可能是米，也可能是分钟）由调用方显式声明
 # 目标单位所在量纲来消解；单独换算时优先采用最常见的量纲解释。
 _UNIT_DIMENSION: dict[str, str] = {
-    "c": "temperature", "f": "temperature", "k": "temperature",
-    "pa": "pressure", "kpa": "pressure", "mpa": "pressure", "bar": "pressure",
-    "mbar": "pressure", "hpa": "pressure", "mmhg": "pressure",
-    "m": "length", "cm": "length", "mm": "length", "km": "length",
-    "kg": "mass", "g": "mass", "mg": "mass", "t": "mass",
-    "l": "volume", "ml": "volume", "m3": "volume",
-    "m/s": "speed", "km/h": "speed", "mph": "speed",
+    "c": "temperature",
+    "f": "temperature",
+    "k": "temperature",
+    "pa": "pressure",
+    "kpa": "pressure",
+    "mpa": "pressure",
+    "bar": "pressure",
+    "mbar": "pressure",
+    "hpa": "pressure",
+    "mmhg": "pressure",
+    "m": "length",
+    "cm": "length",
+    "mm": "length",
+    "km": "length",
+    "kg": "mass",
+    "g": "mass",
+    "mg": "mass",
+    "t": "mass",
+    "l": "volume",
+    "ml": "volume",
+    "m3": "volume",
+    "m/s": "speed",
+    "km/h": "speed",
+    "mph": "speed",
     "%": "percent",
-    "s": "time", "ms": "time", "min": "time", "h": "time",
+    "s": "time",
+    "ms": "time",
+    "min": "time",
+    "h": "time",
 }
 
 
@@ -87,7 +150,7 @@ def convert(value: Any, source_unit: str | None, target_unit: str | None) -> tup
         return value, False
     if source in ("c", "f", "k") and target in ("c", "f", "k"):
         return _temperature(float(value), source, target), True
-    for base, table in _LINEAR.values():
+    for _base, table in _LINEAR.values():
         if source in table and target in table:
             # 基准单位仅用于校核量纲一致，实际按比例直接换算。
             return float(value) * table[source] / table[target], True

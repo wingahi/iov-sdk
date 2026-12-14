@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Awaitable, Callable
+from enum import StrEnum
+from typing import Any
 
 from iov_sdk.kernel.errors import AppError, ErrorCode
 
 
-class CellState(str, Enum):
+class CellState(StrEnum):
     ACTIVE = "ACTIVE"
     SUSPECT = "SUSPECT"
     FAILED = "FAILED"
@@ -40,13 +41,7 @@ class FailoverBudget:
 
     @property
     def total_s(self) -> float:
-        return (
-            self.detect_s
-            + self.metadata_restore_s
-            + self.route_switch_s
-            + self.reconnect_s
-            + self.verify_s
-        )
+        return self.detect_s + self.metadata_restore_s + self.route_switch_s + self.reconnect_s + self.verify_s
 
 
 @dataclass

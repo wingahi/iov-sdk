@@ -77,9 +77,7 @@ class ContainerBackend(Protocol):
 
     async def pull(self, reference: OciReference, expected_digest: str | None) -> str: ...
 
-    async def local_image_digest(
-        self, reference: OciReference, expected_digest: str | None = None
-    ) -> str | None: ...
+    async def local_image_digest(self, reference: OciReference, expected_digest: str | None = None) -> str | None: ...
 
     async def create(self, spec: SandboxSpec) -> str: ...
 
@@ -150,9 +148,7 @@ class DockerBackend:
                     details={"socket": self.socket_path},
                 )
             transport = httpx.AsyncHTTPTransport(uds=self.socket_path)
-            self._client = httpx.AsyncClient(
-                transport=transport, base_url="http://docker", timeout=self.timeout_s
-            )
+            self._client = httpx.AsyncClient(transport=transport, base_url="http://docker", timeout=self.timeout_s)
         return self._client
 
     async def close(self) -> None:
@@ -160,9 +156,7 @@ class DockerBackend:
             await self._client.aclose()
             self._client = None
 
-    async def _json(
-        self, method: str, path: str, *, params: dict[str, Any] | None = None, body: Any = None
-    ) -> Any:
+    async def _json(self, method: str, path: str, *, params: dict[str, Any] | None = None, body: Any = None) -> Any:
         response = await self._http().request(method, path, params=params, json=body)
         if response.status_code >= 400:
             raise AppError(
@@ -193,14 +187,10 @@ class DockerBackend:
             if reference.tag:
                 params["tag"] = reference.tag
         headers = {}
-        auth = encode_registry_auth(
-            self.registry_username, self.registry_password, reference.registry
-        )
+        auth = encode_registry_auth(self.registry_username, self.registry_password, reference.registry)
         if auth:
             headers["X-Registry-Auth"] = auth
-        async with self._http().stream(
-            "POST", "/images/create", params=params, headers=headers
-        ) as response:
+        async with self._http().stream("POST", "/images/create", params=params, headers=headers) as response:
             if response.status_code >= 400:
                 text = (await response.aread()).decode("utf-8", errors="replace")
                 raise AppError(
@@ -221,9 +211,7 @@ class DockerBackend:
                         "OCI 镜像拉取失败",
                         details={"image": params["fromImage"], "error": payload["error"]},
                     )
-        inspect_ref = (
-            f"{reference.image_name}@{expected_digest}" if expected_digest else reference.pull_name
-        )
+        inspect_ref = f"{reference.image_name}@{expected_digest}" if expected_digest else reference.pull_name
         inspect_name = urllib.parse.quote(inspect_ref, safe="")
         image = await self._json("GET", f"/images/{inspect_name}/json")
         repo_digests = image.get("RepoDigests") or []
@@ -240,13 +228,9 @@ class DockerBackend:
                 )
         return expected_digest or (repo_digests[0].split("@", 1)[-1] if repo_digests else str(image.get("Id", "")))
 
-    async def local_image_digest(
-        self, reference: OciReference, expected_digest: str | None = None
-    ) -> str | None:
+    async def local_image_digest(self, reference: OciReference, expected_digest: str | None = None) -> str | None:
         """查询本地镜像 digest；不存在时返回 None（不触发远程拉取）。"""
-        inspect_ref = (
-            f"{reference.image_name}@{expected_digest}" if expected_digest else reference.pull_name
-        )
+        inspect_ref = f"{reference.image_name}@{expected_digest}" if expected_digest else reference.pull_name
         name = urllib.parse.quote(inspect_ref, safe="")
         response = await self._http().get(f"/images/{name}/json")
         if response.status_code == 404:
@@ -258,9 +242,7 @@ class DockerBackend:
                 details={"image": inspect_ref, "status": response.status_code},
             )
         image = response.json()
-        digests = [
-            str(item).split("@", 1)[-1] for item in (image.get("RepoDigests") or [])
-        ]
+        digests = [str(item).split("@", 1)[-1] for item in (image.get("RepoDigests") or [])]
         if expected_digest:
             return expected_digest if expected_digest in digests else None
         return digests[0] if digests else None
@@ -270,7 +252,7 @@ class DockerBackend:
         host_dir = spec.ipc_host_dir or ipc_dir
         binds = [f"{host_dir}:{ipc_dir}:rw"]
         if spec.log_dir:
-            Path(spec.log_dir).mkdir(parents=True, exist_ok=True)
+            await asyncio.to_thread(Path(spec.log_dir).mkdir, parents=True, exist_ok=True)
             binds.append(f"{spec.log_dir}:{spec.log_dir}:rw")
         env = {
             "IOV_DRIVER_IPC_SOCKET": spec.ipc_socket,
@@ -329,9 +311,7 @@ class DockerBackend:
             **spec.labels,
         }
         if egress_rules:
-            labels["iov.egress.allow"] = json.dumps(
-                [rule.render() for rule in egress_rules], ensure_ascii=False
-            )
+            labels["iov.egress.allow"] = json.dumps([rule.render() for rule in egress_rules], ensure_ascii=False)
         config: dict[str, Any] = {
             "Image": image,
             "Entrypoint": [spec.entrypoint],
@@ -340,9 +320,7 @@ class DockerBackend:
             "HostConfig": host_config,
         }
         name = f"iov-driver-{spec.instance_id}"
-        result = await self._json(
-            "POST", "/containers/create", params={"name": name}, body=config
-        )
+        result = await self._json("POST", "/containers/create", params={"name": name}, body=config)
         container_id = result.get("Id")
         if not container_id:
             raise AppError(
@@ -367,16 +345,12 @@ class DockerBackend:
             self._egress.pop(container_id, None)
             await self.stop(container_id)
             try:
-                await self._json(
-                    "DELETE", f"/containers/{container_id}", params={"force": "true", "v": "true"}
-                )
+                await self._json("DELETE", f"/containers/{container_id}", params={"force": "true", "v": "true"})
             except AppError:
                 pass
             raise
 
-    async def _enforce_egress(
-        self, container_id: str, network_name: str, rules: tuple[EgressRule, ...]
-    ) -> None:
+    async def _enforce_egress(self, container_id: str, network_name: str, rules: tuple[EgressRule, ...]) -> None:
         """暂停容器后接入 egress 网络并下发默认拒绝 + CIDR/端口放行规则。"""
         await self._json("POST", f"/containers/{container_id}/pause")
         commands: list[list[str]] = []
@@ -452,9 +426,7 @@ class DockerBackend:
 
     async def stop(self, container_id: str, *, timeout_s: float = 10.0) -> None:
         try:
-            await self._json(
-                "POST", f"/containers/{container_id}/stop", params={"t": int(timeout_s)}
-            )
+            await self._json("POST", f"/containers/{container_id}/stop", params={"t": int(timeout_s)})
         except AppError:
             return
 
@@ -472,9 +444,7 @@ class DockerBackend:
                         exc.message,
                     )
         try:
-            await self._json(
-                "DELETE", f"/containers/{container_id}", params={"force": "true", "v": "true"}
-            )
+            await self._json("DELETE", f"/containers/{container_id}", params={"force": "true", "v": "true"})
         except AppError:
             return
 
@@ -497,9 +467,7 @@ class DockerBackend:
             await asyncio.sleep(1.0)
 
     async def stats(self, container_id: str) -> dict[str, Any]:
-        data = await self._json(
-            "GET", f"/containers/{container_id}/stats", params={"stream": "false"}
-        )
+        data = await self._json("GET", f"/containers/{container_id}/stats", params={"stream": "false"})
         cpu = (data.get("cpu_stats") or {}).get("cpu_usage") or {}
         pre_cpu = (data.get("precpu_stats") or {}).get("cpu_usage") or {}
         cpu_delta = float(cpu.get("total_usage", 0)) - float(pre_cpu.get("total_usage", 0))
@@ -558,9 +526,7 @@ class ProcessBackend:
             details={"image": reference.pull_name, "digest": expected_digest},
         )
 
-    async def local_image_digest(
-        self, reference: OciReference, expected_digest: str | None = None
-    ) -> str | None:
+    async def local_image_digest(self, reference: OciReference, expected_digest: str | None = None) -> str | None:
         # 进程后端没有本地镜像概念，返回已知 digest（可能为空）以支持 pull_policy=never。
         return expected_digest or reference.digest or ""
 
@@ -598,9 +564,9 @@ class ProcessBackend:
             **spec.env,
         }
         log_dir = Path(spec.log_dir or "/tmp/iov-sdk-driver-logs")
-        log_dir.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(log_dir.mkdir, parents=True, exist_ok=True)
         log_path = log_dir / f"{spec.instance_id}.log"
-        log_handle = open(log_path, "ab", buffering=0)  # noqa: SIM115 - 子进程生命周期持有
+        log_handle = await asyncio.to_thread(open, log_path, "ab", buffering=0)  # 子进程生命周期持有
         try:
             process = await asyncio.create_subprocess_exec(
                 *command,
@@ -633,9 +599,7 @@ class ProcessBackend:
 
                 memory = _to_bytes_mib(limits.memory_mib)
                 soft, hard = resource.getrlimit(resource.RLIMIT_AS)
-                resource.setrlimit(
-                    resource.RLIMIT_AS, (min(memory, hard) if hard > 0 else memory, hard)
-                )
+                resource.setrlimit(resource.RLIMIT_AS, (min(memory, hard) if hard > 0 else memory, hard))
                 soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
                 value = min(limits.max_open_files, hard) if hard > 0 else limits.max_open_files
                 resource.setrlimit(resource.RLIMIT_NOFILE, (value, value))
@@ -696,7 +660,7 @@ class ProcessBackend:
         pid = process.pid
         memory_mb = 0.0
         try:
-            status = Path(f"/proc/{pid}/status").read_text(encoding="utf-8")
+            status = await asyncio.to_thread(Path(f"/proc/{pid}/status").read_text, encoding="utf-8")
             for line in status.splitlines():
                 if line.startswith("VmRSS:"):
                     memory_mb = int(line.split()[1]) / 1024.0
@@ -705,7 +669,7 @@ class ProcessBackend:
             pass
         cpu_seconds = 0.0
         try:
-            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").split()
+            stat = (await asyncio.to_thread(Path(f"/proc/{pid}/stat").read_text, encoding="utf-8")).split()
             cpu_seconds = (int(stat[13]) + int(stat[14])) / os.sysconf("SC_CLK_TCK")
         except (FileNotFoundError, OSError, ValueError, IndexError):
             pass

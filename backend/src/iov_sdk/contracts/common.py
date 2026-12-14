@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -39,7 +39,7 @@ class ErrorBody(ApiModel):
     details: dict = Field(default_factory=dict)
 
 
-class DeviceStatus(str, Enum):
+class DeviceStatus(StrEnum):
     REGISTERED = "REGISTERED"
     ACTIVE = "ACTIVE"
     DEGRADED = "DEGRADED"
@@ -48,7 +48,7 @@ class DeviceStatus(str, Enum):
     RETIRED = "RETIRED"
 
 
-class AlertLevel(str, Enum):
+class AlertLevel(StrEnum):
     CRITICAL = "critical"
     MAJOR = "major"
     MINOR = "minor"
@@ -56,7 +56,7 @@ class AlertLevel(str, Enum):
     INFO = "info"
 
 
-class EventType(str, Enum):
+class EventType(StrEnum):
     TELEMETRY = "telemetry"
     EVENT = "event"
     ALARM = "alarm"
@@ -65,14 +65,14 @@ class EventType(str, Enum):
     RAW_INGESTED = "raw_ingested"
 
 
-class AlarmState(str, Enum):
+class AlarmState(StrEnum):
     ACTIVE = "ACTIVE"
     ACKED = "ACKED"
     CLEARED = "CLEARED"
     SUPPRESSED = "SUPPRESSED"
 
 
-class CommandState(str, Enum):
+class CommandState(StrEnum):
     CREATED = "CREATED"
     QUEUED = "QUEUED"
     SENT = "SENT"
@@ -86,7 +86,7 @@ class CommandState(str, Enum):
     CANCELED = "CANCELED"
 
 
-class ReplyState(str, Enum):
+class ReplyState(StrEnum):
     ACCEPTED = "accepted"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
@@ -97,7 +97,7 @@ class ReplyState(str, Enum):
     CANCELED = "canceled"
 
 
-class DataLevel(str, Enum):
+class DataLevel(StrEnum):
     L1 = "L1"
     L2 = "L2"
     L3 = "L3"

@@ -66,9 +66,7 @@ async def create_model(
     principal: Principal = Depends(require_permission("model:write")),
     container: Container = Depends(get_container),
 ) -> ModelOut:
-    row = await container.models.create(
-        tenant_id, payload.model_dump(), actor=principal.subject
-    )
+    row = await container.models.create(tenant_id, payload.model_dump(), actor=principal.subject)
     return model_out(row)
 
 
@@ -134,9 +132,7 @@ async def create_mapping(
     principal: Principal = Depends(require_permission("mapping:write")),
     container: Container = Depends(get_container),
 ) -> MappingOut:
-    row = await container.mapping.create(
-        tenant_id, payload.model_dump(), actor=principal.subject
-    )
+    row = await container.mapping.create(tenant_id, payload.model_dump(), actor=principal.subject)
     return mapping_out(row)
 
 
@@ -149,9 +145,7 @@ async def list_mappings(
     _: Principal = Depends(require_permission("mapping:read")),
     container: Container = Depends(get_container),
 ) -> Page[MappingOut]:
-    rows, next_cursor = await container.mapping.list_mappings(
-        tenant_id, cursor, limit_param(limit), model_id
-    )
+    rows, next_cursor = await container.mapping.list_mappings(tenant_id, cursor, limit_param(limit), model_id)
     return Page[MappingOut](items=[mapping_out(row) for row in rows], next_cursor=next_cursor)
 
 
@@ -163,9 +157,7 @@ async def update_mapping(
     principal: Principal = Depends(require_permission("mapping:write")),
     container: Container = Depends(get_container),
 ) -> MappingOut:
-    row = await container.mapping.update(
-        tenant_id, mapping_id, payload.model_dump(), actor=principal.subject
-    )
+    row = await container.mapping.update(tenant_id, mapping_id, payload.model_dump(), actor=principal.subject)
     return mapping_out(row)
 
 
@@ -188,9 +180,7 @@ async def validate_mapping(
     container: Container = Depends(get_container),
 ) -> MappingValidateResult:
     mapping = payload.mapping.model_dump() if payload.mapping else None
-    result = await container.mapping.validate(
-        tenant_id, mapping=mapping, mapping_id=payload.mapping_id
-    )
+    result = await container.mapping.validate(tenant_id, mapping=mapping, mapping_id=payload.mapping_id)
     return MappingValidateResult.model_validate(result)
 
 
@@ -213,9 +203,7 @@ async def register_driver(
     principal: Principal = Depends(require_permission("driver:write")),
     container: Container = Depends(get_container),
 ) -> DriverOut:
-    row = await container.driver.register(
-        manifest, tenant_id=tenant_id, actor=principal.subject
-    )
+    row = await container.driver.register(manifest, tenant_id=tenant_id, actor=principal.subject)
     return driver_out(row)
 
 
@@ -247,9 +235,7 @@ async def upgrade_driver(
     principal: Principal = Depends(require_permission("driver:upgrade")),
     container: Container = Depends(get_container),
 ) -> DriverOut:
-    await container.driver.upgrade(
-        tenant_id, driver_id, payload.version, payload.percent, actor=principal.subject
-    )
+    await container.driver.upgrade(tenant_id, driver_id, payload.version, payload.percent, actor=principal.subject)
     return driver_out(await container.driver.get(driver_id))
 
 
@@ -297,12 +283,8 @@ async def list_driver_instances(
     _: Principal = Depends(require_permission("driver:read")),
     container: Container = Depends(get_container),
 ) -> DriverInstanceListOut:
-    rows = await container.driver_runtime.list(
-        driver_id=driver_id, state=state, limit=limit_param(limit)
-    )
-    return DriverInstanceListOut(
-        items=[to_model(DriverInstanceOut, row) for row in rows]
-    )
+    rows = await container.driver_runtime.list(driver_id=driver_id, state=state, limit=limit_param(limit))
+    return DriverInstanceListOut(items=[to_model(DriverInstanceOut, row) for row in rows])
 
 
 @router.get("/driver-instances/{instance_id}", response_model=DriverInstanceOut)
@@ -332,9 +314,7 @@ async def stop_driver_instance(
     principal: Principal = Depends(require_permission("driver:operate")),
     container: Container = Depends(get_container),
 ) -> DriverInstanceOut:
-    row = await container.driver_runtime.stop(
-        tenant_id, instance_id, actor=principal.subject
-    )
+    row = await container.driver_runtime.stop(tenant_id, instance_id, actor=principal.subject)
     return to_model(DriverInstanceOut, row)
 
 
@@ -345,9 +325,7 @@ async def restart_driver_instance(
     principal: Principal = Depends(require_permission("driver:operate")),
     container: Container = Depends(get_container),
 ) -> DriverInstanceOut:
-    row = await container.driver_runtime.restart(
-        tenant_id, instance_id, actor=principal.subject
-    )
+    row = await container.driver_runtime.restart(tenant_id, instance_id, actor=principal.subject)
     return to_model(DriverInstanceOut, row)
 
 
@@ -361,9 +339,7 @@ async def invoke_driver_instance(
     result = await container.driver_runtime.invoke(
         instance_id, payload.method, payload.params, timeout_ms=payload.timeout_ms
     )
-    return DriverInvokeOut(
-        instance_id=instance_id, method=payload.method, result=result
-    )
+    return DriverInvokeOut(instance_id=instance_id, method=payload.method, result=result)
 
 
 @router.post("/driver-instances/{instance_id}/config", response_model=DriverConfigPushOut)
@@ -374,9 +350,7 @@ async def push_driver_instance_config(
     principal: Principal = Depends(require_permission("driver:operate")),
     container: Container = Depends(get_container),
 ) -> DriverConfigPushOut:
-    row = await container.driver_runtime.apply_config(
-        tenant_id, instance_id, payload.config, actor=principal.subject
-    )
+    row = await container.driver_runtime.apply_config(tenant_id, instance_id, payload.config, actor=principal.subject)
     return to_model(DriverConfigPushOut, row)
 
 
@@ -409,9 +383,7 @@ async def publish_config(
     principal: Principal = Depends(require_permission("config:write")),
     container: Container = Depends(get_container),
 ) -> ConfigOut:
-    row = await container.config.publish(
-        tenant_id, payload.model_dump(), actor=principal.subject
-    )
+    row = await container.config.publish(tenant_id, payload.model_dump(), actor=principal.subject)
     return config_out(row)
 
 
@@ -423,9 +395,7 @@ async def list_configs(
     _: Principal = Depends(require_permission("config:read")),
     container: Container = Depends(get_container),
 ) -> Page[ConfigOut]:
-    rows, next_cursor = await container.config.list_versions(
-        tenant_id, cursor, limit_param(limit)
-    )
+    rows, next_cursor = await container.config.list_versions(tenant_id, cursor, limit_param(limit))
     return Page[ConfigOut](items=[config_out(row) for row in rows], next_cursor=next_cursor)
 
 

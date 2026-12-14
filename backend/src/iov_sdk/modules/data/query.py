@@ -75,9 +75,7 @@ class DataService:
             )
             rows, partial, uncovered = scattered.rows, scattered.partial, scattered.uncovered_cells
         else:
-            rows = await self._query_events_cell(
-                self._ch, tenant_id, [], event_type, from_time, to_time, limit
-            )
+            rows = await self._query_events_cell(self._ch, tenant_id, [], event_type, from_time, to_time, limit)
             partial, uncovered = False, []
 
         rows.sort(key=lambda item: str(item.get("server_ts")), reverse=True)
@@ -162,9 +160,7 @@ class DataService:
         if level:
             clauses.append(f"level = {_q(level)}")
         sql = (
-            "SELECT * FROM alarm FINAL WHERE "
-            + " AND ".join(clauses)
-            + f" ORDER BY last_seen DESC LIMIT {int(limit)}"
+            "SELECT * FROM alarm FINAL WHERE " + " AND ".join(clauses) + f" ORDER BY last_seen DESC LIMIT {int(limit)}"
         )
         rows = await self._ch.query(sql)
         masked, hits = apply_masking(rows, await self._policies(tenant_id), roles)

@@ -47,9 +47,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV_FILE, help="env 配置路径")
     parser.add_argument("--sub", default="platform-admin", help="token subject")
     parser.add_argument("--tenant-id", default=DEFAULT_TENANT, help="租户 ID")
-    parser.add_argument(
-        "--roles", default="platform_admin", help="角色列表，逗号分隔，如 platform_admin,readonly"
-    )
+    parser.add_argument("--roles", default="platform_admin", help="角色列表，逗号分隔，如 platform_admin,readonly")
     parser.add_argument("--expires-hours", type=float, default=24.0, help="有效期（小时）")
     return parser.parse_args()
 

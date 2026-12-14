@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator
+from typing import Any
 
 import asyncpg
 
@@ -40,9 +41,7 @@ class Postgres:
 
     @staticmethod
     async def _init_connection(conn: asyncpg.Connection) -> None:
-        await conn.set_type_codec(
-            "jsonb", encoder=_json_encoder, decoder=_json_decoder, schema="pg_catalog"
-        )
+        await conn.set_type_codec("jsonb", encoder=_json_encoder, decoder=_json_decoder, schema="pg_catalog")
 
     async def close(self) -> None:
         if self._pool is not None:

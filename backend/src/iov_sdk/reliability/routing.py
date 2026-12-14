@@ -118,9 +118,7 @@ class RoutingService:
     def degraded(self) -> bool:
         return self.age_s > self._max_staleness_s
 
-    def resolve(
-        self, device_id: UUID | str, *, last_cell: str | None = None, lease_epoch: int | None = None
-    ) -> str:
+    def resolve(self, device_id: UUID | str, *, last_cell: str | None = None, lease_epoch: int | None = None) -> str:
         try:
             return self.table.lookup(str(device_id), last_cell, lease_epoch)
         except NoAvailableCell as exc:

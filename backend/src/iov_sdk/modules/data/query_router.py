@@ -7,8 +7,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from typing import Any
 from uuid import UUID
 
 from iov_sdk.infra.clickhouse import ClickHouseClient
@@ -60,9 +61,7 @@ class QueryRouter:
             async with self._semaphore:
                 try:
                     client = self._client_for(cell)
-                    rows = await asyncio.wait_for(
-                        query_builder(client, cell, device_ids), timeout=self._timeout
-                    )
+                    rows = await asyncio.wait_for(query_builder(client, cell, device_ids), timeout=self._timeout)
                     result.rows.extend(rows)
                 except Exception:  # noqa: BLE001 - 单 Cell 失败降级为部分结果
                     result.uncovered_cells.append(cell)

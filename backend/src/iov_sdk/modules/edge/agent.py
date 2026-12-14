@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Awaitable, Callable
+from typing import Any
 from uuid import UUID, uuid5
 
 from iov_sdk.kernel import iso, utcnow, uuid7
@@ -134,17 +135,13 @@ class EdgeAgent:
         # 只有出现真实的类型/枚举/字典错误，或所有源字段都缺失时才拒绝本次归一。
         fatal = [error for error in result.errors if error.code != "MAP_RULE_MISSING"]
         if fatal or (result.errors and not result.values):
-            raise ValueError(
-                "; ".join(f"{error.code}:{error.message}" for error in (fatal or result.errors))
-            )
+            raise ValueError("; ".join(f"{error.code}:{error.message}" for error in (fatal or result.errors)))
 
         target_units = self._target_units(result.units)
         values, conversions = convert_fields(
             result.values,
             target_units=target_units,
-            source_units={
-                field: unit for field, unit in (units or {}).items() if unit
-            },
+            source_units={field: unit for field, unit in (units or {}).items() if unit},
         )
         received_at = utcnow()
         device_time = self._resolve_device_ts(device_ts, raw, received_at)
@@ -179,12 +176,8 @@ class EdgeAgent:
             units=target_units,
         )
         events.append(telemetry)
-        events.extend(
-            self._threshold_transitions(values, device_time, received_at, base_event_id)
-        )
-        events.extend(
-            self._clock_skew_transition(skew_seconds, device_time, received_at, base_event_id)
-        )
+        events.extend(self._threshold_transitions(values, device_time, received_at, base_event_id))
+        events.extend(self._clock_skew_transition(skew_seconds, device_time, received_at, base_event_id))
 
         stored = 0
         duplicates = 0
@@ -241,9 +234,7 @@ class EdgeAgent:
             state = self._spool.get_alarm_state(rule.identifier())
             active = bool(state and state["active"])
             if triggered:
-                first_seen = (
-                    normalize_timestamp(state["firstSeen"]) if state else None
-                ) or device_time
+                first_seen = (normalize_timestamp(state["firstSeen"]) if state else None) or device_time
                 count = int(state["count"]) + 1 if state and active else 1
                 if not active:
                     events.append(
@@ -470,9 +461,7 @@ class EdgeAgent:
         units.update({key: value for key, value in mapping_units.items() if value})
         return units
 
-    def _resolve_device_ts(
-        self, device_ts: Any, raw: Any, fallback: datetime
-    ) -> datetime:
+    def _resolve_device_ts(self, device_ts: Any, raw: Any, fallback: datetime) -> datetime:
         candidate = device_ts
         if candidate is None and isinstance(raw, dict):
             candidate = raw.get(self._device_ts_field)
@@ -513,7 +502,7 @@ class EdgeAgent:
                 logger.exception("边缘补传失败，保留队列重试")
             try:
                 await asyncio.wait_for(stop_event.wait(), timeout=interval_s)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 continue
 
     def pending(self, limit: int = 500) -> list[SpoolEntry]:

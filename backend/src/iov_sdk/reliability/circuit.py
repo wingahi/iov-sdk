@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from enum import Enum
+from enum import StrEnum
 
 
-class DepState(str, Enum):
+class DepState(StrEnum):
     CLOSED = "CLOSED"
     HALF_OPEN = "HALF_OPEN"
     OPEN = "OPEN"

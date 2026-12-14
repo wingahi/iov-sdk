@@ -3,8 +3,8 @@
 from iov_sdk.infra.repo.audit import AuditRepository
 from iov_sdk.infra.repo.certificates import DeviceCertificateRepository
 from iov_sdk.infra.repo.consumption import TenantConsumptionPolicyRepository
-from iov_sdk.infra.repo.gateways import GatewayRepository
 from iov_sdk.infra.repo.edge import EdgeAgentRepository
+from iov_sdk.infra.repo.gateways import GatewayRepository
 from iov_sdk.infra.repo.governance import (
     ApiCredentialRepository,
     CellRepository,

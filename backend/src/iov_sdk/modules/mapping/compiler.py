@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from iov_sdk.kernel.errors import AppError, ErrorCode
 
@@ -227,7 +228,7 @@ def _eval(node: ast.AST, env: dict[str, Any]) -> Any:
         return not operand
     if isinstance(node, ast.Compare):
         left = _eval(node.left, env)
-        for op, comparator in zip(node.ops, node.comparators):
+        for op, comparator in zip(node.ops, node.comparators, strict=True):
             right = _eval(comparator, env)
             if not _CMP_OPS[type(op)](left, right):
                 return False

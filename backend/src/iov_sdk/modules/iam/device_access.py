@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import base64
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Mapping
 from urllib.parse import unquote
 from uuid import UUID
 

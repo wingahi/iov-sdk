@@ -130,12 +130,8 @@ async def list_device_certificates(
     _: Principal = Depends(require_permission("device_certificate:read")),
     container: Container = Depends(get_container),
 ) -> CertificateListOut:
-    rows, next_cursor = await container.certificates.list(
-        tenant_id, device_id, cursor, limit_param(limit)
-    )
-    return CertificateListOut(
-        items=[certificate_out(row) for row in rows], next_cursor=next_cursor
-    )
+    rows, next_cursor = await container.certificates.list(tenant_id, device_id, cursor, limit_param(limit))
+    return CertificateListOut(items=[certificate_out(row) for row in rows], next_cursor=next_cursor)
 
 
 @router.get(

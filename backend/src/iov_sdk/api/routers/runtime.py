@@ -77,12 +77,8 @@ async def list_commands(
     _: Principal = Depends(require_permission("command:read")),
     container: Container = Depends(get_container),
 ) -> Page[CommandOut]:
-    rows, next_cursor = await container.command.list_for_device(
-        tenant_id, device_id, cursor, limit_param(limit)
-    )
-    return Page[CommandOut](
-        items=[command_out(row) for row in rows], next_cursor=next_cursor
-    )
+    rows, next_cursor = await container.command.list_for_device(tenant_id, device_id, cursor, limit_param(limit))
+    return Page[CommandOut](items=[command_out(row) for row in rows], next_cursor=next_cursor)
 
 
 @router.get("/commands/{command_id}", response_model=CommandOut)
@@ -103,9 +99,7 @@ async def cancel_command(
     principal: Principal = Depends(require_permission("command:cancel")),
     container: Container = Depends(get_container),
 ) -> CommandOut:
-    return command_out(
-        await container.command.cancel(tenant_id, device_id, command_id, actor=principal.subject)
-    )
+    return command_out(await container.command.cancel(tenant_id, device_id, command_id, actor=principal.subject))
 
 
 # --------------------------------------------------------------- properties
@@ -317,9 +311,7 @@ async def get_event_dlq(
 ) -> DlqEntryOut:
     row = await container.events.get_dlq(tenant_id, dlq_id)
     if row is None:
-        raise AppError(
-            ErrorCode.DLQ_NOT_FOUND, "死信记录不存在", details={"dlqId": str(dlq_id)}
-        )
+        raise AppError(ErrorCode.DLQ_NOT_FOUND, "死信记录不存在", details={"dlqId": str(dlq_id)})
     return dlq_entry_out(row)
 
 
@@ -330,9 +322,7 @@ async def replay_event_dlq(
     principal: Principal = Depends(require_permission("event_dlq:replay")),
     container: Container = Depends(get_container),
 ) -> DlqReplayOut:
-    row, duplicate = await container.events.replay_dlq(
-        tenant_id, dlq_id, actor=principal.subject
-    )
+    row, duplicate = await container.events.replay_dlq(tenant_id, dlq_id, actor=principal.subject)
     entry = dlq_entry_out(row)
     return DlqReplayOut(
         dlq_id=entry.dlq_id,
@@ -351,9 +341,7 @@ async def replay_event_dlq_batch(
     principal: Principal = Depends(require_permission("event_dlq:replay")),
     container: Container = Depends(get_container),
 ) -> DlqReplayBatchOut:
-    result = await container.events.replay_dlq_batch(
-        tenant_id, payload.dlq_ids, actor=principal.subject
-    )
+    result = await container.events.replay_dlq_batch(tenant_id, payload.dlq_ids, actor=principal.subject)
     return DlqReplayBatchOut(**result)
 
 
@@ -391,7 +379,5 @@ async def delete_subscription(
     principal: Principal = Depends(require_permission("subscription:write")),
     container: Container = Depends(get_container),
 ) -> Response:
-    await container.events.delete_subscription(
-        tenant_id, subscription_id, actor=principal.subject
-    )
+    await container.events.delete_subscription(tenant_id, subscription_id, actor=principal.subject)
     return Response(status_code=204)

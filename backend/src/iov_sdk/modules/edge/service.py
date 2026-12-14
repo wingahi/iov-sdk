@@ -50,9 +50,7 @@ class EdgeService:
         self._settings = settings
 
     # ------------------------------------------------------------- registry
-    async def upsert(
-        self, tenant_id: UUID, edge_id: str, payload: dict[str, Any], *, actor: str
-    ) -> dict[str, Any]:
+    async def upsert(self, tenant_id: UUID, edge_id: str, payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
         row = await self._repo.upsert(tenant_id, edge_id, payload)
         await self._repo.touch(tenant_id, edge_id, seen=True)
         await self._audit.append(
@@ -72,9 +70,7 @@ class EdgeService:
     async def get(self, tenant_id: UUID, edge_id: str) -> dict[str, Any]:
         row = await self._repo.get(tenant_id, edge_id)
         if row is None:
-            raise AppError(
-                ErrorCode.EDGE_NOT_FOUND, "边缘代理不存在", details={"edgeId": edge_id}
-            )
+            raise AppError(ErrorCode.EDGE_NOT_FOUND, "边缘代理不存在", details={"edgeId": edge_id})
         return row
 
     async def list(
@@ -113,12 +109,8 @@ class EdgeService:
         device_id = payload["device_id"]
         device = await self._registry.get_device(tenant_id, device_id)
         if device is None:
-            raise AppError(
-                ErrorCode.DEV_NOT_FOUND, "设备不存在", details={"deviceId": str(device_id)}
-            )
-        compiled = await self._mapping.compiled_for(
-            tenant_id, mapping_id=device.get("mapping_id"), device_id=device_id
-        )
+            raise AppError(ErrorCode.DEV_NOT_FOUND, "设备不存在", details={"deviceId": str(device_id)})
+        compiled = await self._mapping.compiled_for(tenant_id, mapping_id=device.get("mapping_id"), device_id=device_id)
         model = await self._models.get_version(tenant_id, compiled.model_id, None)
         model_spec = model["spec"] if model else None
         spool = self._open_spool(tenant_id, edge_id, edge)
@@ -164,8 +156,7 @@ class EdgeService:
             target=f"edge/{edge_id}",
             result="SUCCESS",
             security_critical=False,
-            after={"deviceId": str(device_id), "stored": result["stored"],
-                   "duplicates": result["duplicates"]},
+            after={"deviceId": str(device_id), "stored": result["stored"], "duplicates": result["duplicates"]},
         )
         result["edgeId"] = edge_id
         return result
@@ -255,13 +246,11 @@ class EdgeService:
     def _open_spool(self, tenant_id: UUID, edge_id: str, edge: dict[str, Any]) -> DiskSpool:
         base = Path(self._settings.edge_spool_dir or Path(tempfile.gettempdir()) / "iov-edge")
         base.mkdir(parents=True, exist_ok=True)
-        digest = hashlib.sha256(f"{tenant_id}:{edge_id}".encode("utf-8")).hexdigest()[:32]
+        digest = hashlib.sha256(f"{tenant_id}:{edge_id}".encode()).hexdigest()[:32]
         return DiskSpool(
             str(base / f"{digest}.db"),
             max_days=int(edge.get("spool_max_days") or self._settings.edge_spool_max_days),
-            max_disk_ratio=float(
-                edge.get("spool_max_disk_ratio") or self._settings.edge_spool_max_disk_ratio
-            ),
+            max_disk_ratio=float(edge.get("spool_max_disk_ratio") or self._settings.edge_spool_max_disk_ratio),
             disk_path=str(base),
         )
 
@@ -307,9 +296,7 @@ class EdgeService:
             "model_version": str(payload.get("modelVersion") or "0.0.0"),
             "mapping_version": str(payload.get("mappingVersion") or "0.0.0"),
             "schema_version": str(payload.get("schemaVersion") or "0.0.0"),
-            "raw_code": str(payload.get("eventKey") or "")
-            if payload.get("eventType") == "alarm"
-            else "",
+            "raw_code": str(payload.get("eventKey") or "") if payload.get("eventType") == "alarm" else "",
             "payload": json.dumps(payload.get("payload") or {}, ensure_ascii=False),
             "raw_ref": str(payload.get("rawRef") or ""),
             "replay_of": None,

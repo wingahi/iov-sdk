@@ -101,9 +101,7 @@ class ObjectStore:
     async def list_keys(self, bucket: str, prefix: str, *, limit: int = 1000) -> list[str]:
         client = await self._get_client()
         try:
-            response = await asyncio.to_thread(
-                client.list_objects_v2, Bucket=bucket, Prefix=prefix, MaxKeys=limit
-            )
+            response = await asyncio.to_thread(client.list_objects_v2, Bucket=bucket, Prefix=prefix, MaxKeys=limit)
         except (BotoCoreError, ClientError, OSError) as exc:
             raise DependencyUnavailable("s3", str(exc)) from exc
         return [item["Key"] for item in response.get("Contents", [])]

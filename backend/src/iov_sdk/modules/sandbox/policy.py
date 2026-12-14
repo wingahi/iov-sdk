@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Iterable
 
 from iov_sdk.contracts.governance import DriverManifest
 from iov_sdk.kernel.errors import AppError, ErrorCode
@@ -63,23 +63,17 @@ def _parse_allow_entry(entry: str) -> EgressRule:
     try:
         network = ipaddress.ip_network(host, strict=False)
     except ValueError as exc:
-        raise AppError(
-            ErrorCode.DRV_UNSUPPORTED, "非法 CIDR", details={"entry": entry}
-        ) from exc
+        raise AppError(ErrorCode.DRV_UNSUPPORTED, "非法 CIDR", details={"entry": entry}) from exc
     try:
         port = int(port_text)
     except ValueError as exc:
-        raise AppError(
-            ErrorCode.DRV_UNSUPPORTED, "非法端口", details={"entry": entry}
-        ) from exc
+        raise AppError(ErrorCode.DRV_UNSUPPORTED, "非法端口", details={"entry": entry}) from exc
     if port < 1 or port > 65535:
         raise AppError(ErrorCode.DRV_UNSUPPORTED, "非法端口", details={"entry": entry, "port": port})
     return EgressRule(network, port)
 
 
-def parse_egress_rules(
-    entries: Iterable[str], policy: NetworkPolicy | None = None
-) -> tuple[EgressRule, ...]:
+def parse_egress_rules(entries: Iterable[str], policy: NetworkPolicy | None = None) -> tuple[EgressRule, ...]:
     """解析并校验 ``network.allow``，返回可直接生成防火墙规则的白名单。"""
     policy = policy or NetworkPolicy()
     rules: list[EgressRule] = []
@@ -115,9 +109,7 @@ def parse_egress_rules(
     return tuple(rules)
 
 
-def firewall_commands(
-    source_ip: str, rules: Iterable[EgressRule], *, comment: str
-) -> list[list[str]]:
+def firewall_commands(source_ip: str, rules: Iterable[EgressRule], *, comment: str) -> list[list[str]]:
     """按 CIDR+端口生成主机防火墙规则（默认拒绝，逐条放行）。
 
     规则插入 ``DOCKER-USER`` 链：先插入默认 DROP，再逐条插到链首，保证
@@ -147,9 +139,7 @@ def firewall_commands(
             continue
         base = [family, "-I", "DOCKER-USER", "1", "-s", source_ip, "-d", str(rule.network)]
         if rule.port is None:
-            commands.append(
-                [*base, "-m", "comment", "--comment", comment, "-j", "RETURN"]
-            )
+            commands.append([*base, "-m", "comment", "--comment", comment, "-j", "RETURN"])
             continue
         for protocol in ("tcp", "udp"):
             commands.append(
@@ -237,9 +227,7 @@ _parse_cpu = parse_cpu_quota
 _parse_memory = parse_memory_mib
 
 
-def validate_sandbox_policy(
-    manifest: DriverManifest, policy: ResourcePolicy | None = None
-) -> None:
+def validate_sandbox_policy(manifest: DriverManifest, policy: ResourcePolicy | None = None) -> None:
     policy = policy or ResourcePolicy()
     cpu = _parse_cpu(manifest.resources.cpu)
     if cpu > policy.max_cpu:

@@ -135,9 +135,7 @@ class EventService:
             "SELECT event_id, tenant_id, device_id, device_key, event_type, event_key, level, "
             "device_ts, server_ts, model_id, model_version, mapping_version, schema_version, "
             "raw_code, payload, raw_ref, replay_of, is_current "
-            "FROM event FINAL WHERE "
-            + " AND ".join(clauses)
-            + f" ORDER BY server_ts DESC LIMIT {int(limit)}"
+            "FROM event FINAL WHERE " + " AND ".join(clauses) + f" ORDER BY server_ts DESC LIMIT {int(limit)}"
         )
         rows = await self._ch.query(sql)
         return [_decode_event(row) for row in rows]
@@ -214,10 +212,7 @@ class EventService:
         if cursor_data:
             cursor_ts = _ch_dt(parse_cursor_time(cursor_data.get("ts")))
             cursor_id = str(cursor_data.get("id") or "")
-            clauses.append(
-                f"(ts < {_q(cursor_ts)} OR "
-                f"(ts = {_q(cursor_ts)} AND toString(dlq_id) < {_q(cursor_id)}))"
-            )
+            clauses.append(f"(ts < {_q(cursor_ts)} OR (ts = {_q(cursor_ts)} AND toString(dlq_id) < {_q(cursor_id)}))")
         sql = (
             f"SELECT {_DLQ_COLUMNS} FROM event_dlq WHERE "
             + " AND ".join(clauses)
@@ -228,37 +223,26 @@ class EventService:
         if len(rows) > limit:
             rows = rows[:limit]
             last = rows[-1]
-            next_cursor = encode_cursor(
-                {"ts": iso(_parse_ch_dt(last["ts"])), "id": str(last["dlq_id"])}
-            )
+            next_cursor = encode_cursor({"ts": iso(_parse_ch_dt(last["ts"])), "id": str(last["dlq_id"])})
         return await self._decorate_dlq(tenant_id, rows), next_cursor
 
     async def get_dlq(self, tenant_id: UUID, dlq_id: UUID) -> dict[str, Any] | None:
         rows = await self._ch.query(
-            f"SELECT {_DLQ_COLUMNS} FROM event_dlq WHERE tenant_id = {_q(tenant_id)} "
-            f"AND dlq_id = {_q(dlq_id)} LIMIT 1"
+            f"SELECT {_DLQ_COLUMNS} FROM event_dlq WHERE tenant_id = {_q(tenant_id)} AND dlq_id = {_q(dlq_id)} LIMIT 1"
         )
         if not rows:
             return None
         decorated = await self._decorate_dlq(tenant_id, rows)
         return decorated[0]
 
-    async def replay_dlq(
-        self, tenant_id: UUID, dlq_id: UUID, *, actor: str
-    ) -> tuple[dict[str, Any], bool]:
+    async def replay_dlq(self, tenant_id: UUID, dlq_id: UUID, *, actor: str) -> tuple[dict[str, Any], bool]:
         """按条重放；返回 (DLQ 行, 是否重复调用)。"""
         row = await self.get_dlq(tenant_id, dlq_id)
         if row is None:
-            raise AppError(
-                ErrorCode.DLQ_NOT_FOUND, "死信记录不存在", details={"dlqId": str(dlq_id)}
-            )
+            raise AppError(ErrorCode.DLQ_NOT_FOUND, "死信记录不存在", details={"dlqId": str(dlq_id)})
         subscription_id = _as_uuid(row.get("subscription_id"))
         event_id = _as_uuid(row.get("event_id")) or _as_uuid(row.get("raw_ref"))
-        if (
-            row.get("reason") != DELIVERY_FAILURE_REASON
-            or subscription_id is None
-            or event_id is None
-        ):
+        if row.get("reason") != DELIVERY_FAILURE_REASON or subscription_id is None or event_id is None:
             raise AppError(
                 ErrorCode.DLQ_NOT_REPLAYABLE,
                 "该死信不是订阅投递失败或缺少重放所需引用",
@@ -333,9 +317,7 @@ class EventService:
 
         replayed_at = utcnow()
         await self._dlq_replays.mark_success(tenant_id, dlq_id, detail="replayed")
-        await self._set_dlq_status(
-            tenant_id, dlq_id, "REPLAYED", replayed_at=replayed_at, increment_replay=True
-        )
+        await self._set_dlq_status(tenant_id, dlq_id, "REPLAYED", replayed_at=replayed_at, increment_replay=True)
         await self._audit.append(
             tenant_id,
             actor=actor,
@@ -355,9 +337,7 @@ class EventService:
         row["replayed_at"] = row.get("replayed_at") or replayed_at
         return row, False
 
-    async def replay_dlq_batch(
-        self, tenant_id: UUID, dlq_ids: list[UUID], *, actor: str
-    ) -> dict[str, Any]:
+    async def replay_dlq_batch(self, tenant_id: UUID, dlq_ids: list[UUID], *, actor: str) -> dict[str, Any]:
         unique_ids = list(dict.fromkeys(dlq_ids))
         if len(unique_ids) > self._dlq_replay_batch_limit:
             raise AppError(
@@ -417,8 +397,7 @@ class EventService:
 
     async def _load_event(self, tenant_id: UUID, event_id: UUID) -> dict[str, Any] | None:
         rows = await self._ch.query(
-            f"SELECT * FROM event FINAL WHERE tenant_id = {_q(tenant_id)} "
-            f"AND event_id = {_q(event_id)} LIMIT 1"
+            f"SELECT * FROM event FINAL WHERE tenant_id = {_q(tenant_id)} AND event_id = {_q(event_id)} LIMIT 1"
         )
         return _decode_event(rows[0]) if rows else None
 
@@ -435,9 +414,7 @@ class EventService:
         if increment_replay:
             assignments.append("replay_count = replay_count + 1")
         if replayed_at is not None:
-            assignments.append(
-                f"replayed_at = toDateTime64({_q(_ch_dt(replayed_at))}, 3, 'UTC')"
-            )
+            assignments.append(f"replayed_at = toDateTime64({_q(_ch_dt(replayed_at))}, 3, 'UTC')")
         sql = (
             f"ALTER TABLE event_dlq UPDATE {', '.join(assignments)} "
             f"WHERE tenant_id = {_q(tenant_id)} AND dlq_id = {_q(dlq_id)} "
@@ -448,9 +425,7 @@ class EventService:
         except Exception:  # noqa: BLE001 - 状态以 PG 台账为准，CH 仅用于展示
             logger.warning("更新 event_dlq 重放状态失败 dlq_id=%s", dlq_id, exc_info=True)
 
-    async def _decorate_dlq(
-        self, tenant_id: UUID, rows: list[dict[str, Any]]
-    ) -> list[dict[str, Any]]:
+    async def _decorate_dlq(self, tenant_id: UUID, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not rows or self._dlq_replays is None:
             return rows
         ids = [UUID(str(row["dlq_id"])) for row in rows if row.get("dlq_id")]
@@ -471,9 +446,7 @@ class EventService:
         return rows
 
     # --------------------------------------------------------------- alarms
-    async def _latest_alarm(
-        self, tenant_id: UUID, device_id: UUID, dedupe_key: str
-    ) -> dict[str, Any] | None:
+    async def _latest_alarm(self, tenant_id: UUID, device_id: UUID, dedupe_key: str) -> dict[str, Any] | None:
         sql = (
             "SELECT * FROM alarm FINAL WHERE "
             f"tenant_id = {_q(tenant_id)} AND device_id = {_q(device_id)} "
@@ -546,9 +519,7 @@ class EventService:
     async def clear_alarm(
         self, tenant_id: UUID, device_id: UUID, *, code: str, cleared_at: datetime | None = None
     ) -> dict[str, Any] | None:
-        existing = await self._latest_alarm(
-            tenant_id, device_id, dedupe_key(tenant_id, device_id, code)
-        )
+        existing = await self._latest_alarm(tenant_id, device_id, dedupe_key(tenant_id, device_id, code))
         if existing is None:
             return None
         row = {
@@ -563,8 +534,7 @@ class EventService:
 
     async def get_alarm(self, tenant_id: UUID, alarm_id: UUID) -> dict[str, Any] | None:
         rows = await self._ch.query(
-            f"SELECT * FROM alarm FINAL WHERE tenant_id = {_q(tenant_id)} "
-            f"AND alarm_id = {_q(alarm_id)} LIMIT 1"
+            f"SELECT * FROM alarm FINAL WHERE tenant_id = {_q(tenant_id)} AND alarm_id = {_q(alarm_id)} LIMIT 1"
         )
         return rows[0] if rows else None
 
@@ -626,9 +596,7 @@ class EventService:
         if level:
             clauses.append(f"level = {_q(level)}")
         sql = (
-            "SELECT * FROM alarm FINAL WHERE "
-            + " AND ".join(clauses)
-            + f" ORDER BY last_seen DESC LIMIT {int(limit)}"
+            "SELECT * FROM alarm FINAL WHERE " + " AND ".join(clauses) + f" ORDER BY last_seen DESC LIMIT {int(limit)}"
         )
         return await self._ch.query(sql)
 
@@ -663,9 +631,7 @@ class EventService:
         )
 
     async def dispatch(self, envelope: dict[str, Any]) -> int:
-        matches = await self._subs.matching(
-            envelope["tenant_id"], str(envelope["event_type"]), str(envelope["level"])
-        )
+        matches = await self._subs.matching(envelope["tenant_id"], str(envelope["event_type"]), str(envelope["level"]))
         scope: dict[str, Any] | None = None
         if any(_needs_device_scope(item.get("filter") or {}) for item in matches):
             scope = await self._device_scope(envelope)
@@ -707,9 +673,7 @@ class EventService:
             return self._mqtt_retry_backoff_s
         return self._webhook_retry_backoff_s
 
-    async def _deliver_with_retry(
-        self, subscription: dict[str, Any], envelope: dict[str, Any]
-    ) -> int:
+    async def _deliver_with_retry(self, subscription: dict[str, Any], envelope: dict[str, Any]) -> int:
         """按目标类型执行指数退避重试；成功返回已消耗的重试次数。"""
         target = subscription["target"]
         max_attempts = self._attempts_for(target)
@@ -757,9 +721,7 @@ class EventService:
             response.raise_for_status()
 
     # ---------------------------------------------------------------- replay
-    async def replay_events(
-        self, tenant_id: UUID, event_ids: list[UUID], *, mapping_version: str | None = None
-    ) -> int:
+    async def replay_events(self, tenant_id: UUID, event_ids: list[UUID], *, mapping_version: str | None = None) -> int:
         if not event_ids:
             return 0
         ids = ", ".join(_q(item) for item in event_ids)
@@ -780,24 +742,18 @@ class EventService:
         if new_rows:
             await self._ch.insert("event", new_rows, dedup_token=str(uuid7()))
             await self._ch.command(
-                f"ALTER TABLE event UPDATE is_current = 0 WHERE tenant_id = {_q(tenant_id)} "
-                f"AND event_id IN ({ids})"
+                f"ALTER TABLE event UPDATE is_current = 0 WHERE tenant_id = {_q(tenant_id)} AND event_id IN ({ids})"
             )
         return len(new_rows)
 
 
 def needs_device_scope(filter_: dict[str, Any]) -> bool:
     return bool(
-        filter_.get("deviceTypes")
-        or filter_.get("device_types")
-        or filter_.get("siteIds")
-        or filter_.get("site_ids")
+        filter_.get("deviceTypes") or filter_.get("device_types") or filter_.get("siteIds") or filter_.get("site_ids")
     )
 
 
-def filter_matches(
-    filter_: dict[str, Any], envelope: dict[str, Any], scope: dict[str, Any] | None
-) -> bool:
+def filter_matches(filter_: dict[str, Any], envelope: dict[str, Any], scope: dict[str, Any] | None) -> bool:
     """订阅过滤：空数组表示不按该维度过滤；各维度同时配置时取交集。
 
     与持久化订阅 ``SubscriptionRepository.matching`` 的 eventTypes/levels 语义保持
@@ -808,9 +764,7 @@ def filter_matches(
         return False
 
     event_types = filter_.get("eventTypes") or filter_.get("event_types") or []
-    if event_types and str(envelope.get("event_type") or "") not in {
-        str(item) for item in event_types
-    }:
+    if event_types and str(envelope.get("event_type") or "") not in {str(item) for item in event_types}:
         return False
 
     levels = filter_.get("levels") or []

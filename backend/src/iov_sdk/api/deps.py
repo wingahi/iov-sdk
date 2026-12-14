@@ -33,9 +33,7 @@ async def current_principal(request: Request) -> Principal:
     )
 
 
-async def tenant_scope(
-    request: Request, principal: Principal = Depends(current_principal)
-) -> UUID:
+async def tenant_scope(request: Request, principal: Principal = Depends(current_principal)) -> UUID:
     requested = request.headers.get("x-tenant-id")
     if not requested:
         return UUID(principal.tenant_id)
@@ -75,6 +73,4 @@ def if_match_epoch(request: Request) -> int | None:
     try:
         return int(value)
     except ValueError as exc:
-        raise AppError(
-            ErrorCode.INVALID_ARGUMENT, "If-Match 必须为 epoch 整数", details={"ifMatch": value}
-        ) from exc
+        raise AppError(ErrorCode.INVALID_ARGUMENT, "If-Match 必须为 epoch 整数", details={"ifMatch": value}) from exc

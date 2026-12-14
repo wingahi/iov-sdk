@@ -14,9 +14,10 @@ import os
 import re
 import sys
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import httpx
 
@@ -224,17 +225,13 @@ class OciRegistryClient:
         if token:
             request_headers["Authorization"] = f"Bearer {token}"
         client = self._http()
-        response = await client.request(
-            method, url, headers=request_headers, follow_redirects=True
-        )
+        response = await client.request(method, url, headers=request_headers, follow_redirects=True)
         if response.status_code == 401:
             await self._authorize(reference, response)
             token = self._tokens.get((reference.registry, reference.repository))
             if token:
                 request_headers["Authorization"] = f"Bearer {token}"
-            response = await client.request(
-                method, url, headers=request_headers, follow_redirects=True
-            )
+            response = await client.request(method, url, headers=request_headers, follow_redirects=True)
         return response
 
     async def _authorize(self, reference: OciReference, response: httpx.Response) -> None:
@@ -257,9 +254,7 @@ class OciRegistryClient:
                 "OCI registry 未提供 token realm",
                 details={"registry": reference.registry},
             )
-        query = {
-            key: params[key] for key in ("service", "scope") if params.get(key)
-        }
+        query = {key: params[key] for key in ("service", "scope") if params.get(key)}
         auth = None
         if self._username:
             auth = (self._username, self._password)
@@ -320,9 +315,7 @@ class OciRegistryClient:
         verify_manifest_digest(manifest, reference.digest)
         return manifest
 
-    async def _fetch_manifest(
-        self, reference: OciReference, identifier: str
-    ) -> OciManifest:
+    async def _fetch_manifest(self, reference: OciReference, identifier: str) -> OciManifest:
         accept = ", ".join(MANIFEST_MEDIA_TYPES + INDEX_MEDIA_TYPES)
         response = await self._request(
             reference,
@@ -354,16 +347,9 @@ class OciRegistryClient:
             raw = json.loads(body)
         except json.JSONDecodeError as exc:
             raise AppError(ErrorCode.DRV_LOAD_FAILED, "OCI manifest 不是合法 JSON") from exc
-        media_type = (
-            response.headers.get("content-type", "").split(";", 1)[0].strip()
-            or raw.get("mediaType", "")
-        )
+        media_type = response.headers.get("content-type", "").split(";", 1)[0].strip() or raw.get("mediaType", "")
         if not media_type:
-            media_type = (
-                INDEX_MEDIA_TYPES[0]
-                if isinstance(raw.get("manifests"), list)
-                else MANIFEST_MEDIA_TYPES[0]
-            )
+            media_type = INDEX_MEDIA_TYPES[0] if isinstance(raw.get("manifests"), list) else MANIFEST_MEDIA_TYPES[0]
         config = raw.get("config") or {}
         layers = tuple(
             OciLayer(
@@ -418,24 +404,18 @@ class OciRegistryClient:
         return candidates[0]
 
     # ------------------------------------------------------------------ pull
-    async def pull(
-        self, reference: OciReference, blob_dir: str | Path, *, include_layers: bool = True
-    ) -> OciManifest:
+    async def pull(self, reference: OciReference, blob_dir: str | Path, *, include_layers: bool = True) -> OciManifest:
         """拉取并校验 manifest/config/layers 到本地 blob 目录。
 
         blob 以 ``sha256:<hex>`` 命名；已存在且校验通过时跳过下载（可重入）。
         """
         manifest = await self.resolve(reference)
         root = Path(blob_dir)
-        root.mkdir(parents=True, exist_ok=True)
-        await self._download_blob(
-            reference, manifest.config_digest, root, expected_size=manifest.config_size
-        )
+        await asyncio.to_thread(root.mkdir, parents=True, exist_ok=True)
+        await self._download_blob(reference, manifest.config_digest, root, expected_size=manifest.config_size)
         if include_layers:
             for layer in manifest.layers:
-                await self._download_blob(
-                    reference, layer.digest, root, expected_size=layer.size
-                )
+                await self._download_blob(reference, layer.digest, root, expected_size=layer.size)
         store_manifest = root / "manifests"
         store_manifest.mkdir(parents=True, exist_ok=True)
         target = store_manifest / manifest.digest.replace(":", "-")
@@ -451,9 +431,7 @@ class OciRegistryClient:
         expected_size: int = 0,
     ) -> Path:
         if not _DIGEST_RE.match(digest):
-            raise AppError(
-                ErrorCode.DRV_SIGNATURE_INVALID, "OCI blob digest 非法", details={"digest": digest}
-            )
+            raise AppError(ErrorCode.DRV_SIGNATURE_INVALID, "OCI blob digest 非法", details={"digest": digest})
         target = root / digest.replace(":", "-")
         if target.exists():
             verify_digest(target.read_bytes(), digest, subject="OCI blob")
@@ -496,8 +474,8 @@ class OciRegistryClient:
             await asyncio.to_thread(os.replace, tmp_name, target)
             return target
         finally:
-            if os.path.exists(tmp_name):
-                os.unlink(tmp_name)
+            if await asyncio.to_thread(os.path.exists, tmp_name):
+                await asyncio.to_thread(os.unlink, tmp_name)
 
 
 def encode_registry_auth(username: str, password: str, registry: str) -> str:
@@ -509,6 +487,4 @@ def encode_registry_auth(username: str, password: str, registry: str) -> str:
         "password": password,
         "serveraddress": registry,
     }
-    return base64.urlsafe_b64encode(
-        json.dumps(payload, separators=(",", ":")).encode("utf-8")
-    ).decode("ascii")
+    return base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8")).decode("ascii")

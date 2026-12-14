@@ -107,9 +107,7 @@ class InboundWebhookService:
             )
         return row
 
-    async def set_status(
-        self, tenant_id: UUID, webhook_id: UUID, status: str, *, actor: str
-    ) -> dict[str, Any]:
+    async def set_status(self, tenant_id: UUID, webhook_id: UUID, status: str, *, actor: str) -> dict[str, Any]:
         row = await self._repo.set_status(tenant_id, webhook_id, status)
         if row is None:
             raise AppError(
@@ -273,9 +271,7 @@ class InboundWebhookService:
             return existing, True
 
         ttl = max(skew, int(self._settings.inbound_webhook_nonce_ttl_s))
-        first_seen = await self._redis.set_nx(
-            f"inbound:nonce:{webhook_id}:{nonce}", "1", ttl_s=max(1, ttl)
-        )
+        first_seen = await self._redis.set_nx(f"inbound:nonce:{webhook_id}:{nonce}", "1", ttl_s=max(1, ttl))
         if not first_seen:
             raise AppError(
                 ErrorCode.INBOUND_REPLAY_DETECTED,
@@ -341,9 +337,7 @@ class InboundWebhookService:
         await self.get(tenant_id, webhook_id)
         return await self._repo.list_deliveries(tenant_id, webhook_id, cursor, limit)
 
-    async def get_delivery(
-        self, tenant_id: UUID, webhook_id: UUID, delivery_id: UUID
-    ) -> dict[str, Any]:
+    async def get_delivery(self, tenant_id: UUID, webhook_id: UUID, delivery_id: UUID) -> dict[str, Any]:
         await self.get(tenant_id, webhook_id)
         row = await self._repo.get_delivery(tenant_id, webhook_id, delivery_id)
         if row is None:

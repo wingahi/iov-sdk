@@ -42,9 +42,7 @@ def build_write_single_register(transaction_id: int, unit_id: int, address: int,
     return _adu(transaction_id, unit_id, struct.pack(">BHH", 6, address, value & 0xFFFF))
 
 
-def build_write_multiple_registers(
-    transaction_id: int, unit_id: int, address: int, values: list[int]
-) -> bytes:
+def build_write_multiple_registers(transaction_id: int, unit_id: int, address: int, values: list[int]) -> bytes:
     body = struct.pack(">BHHB", 16, address, len(values), len(values) * 2)
     body += b"".join(struct.pack(">H", value & 0xFFFF) for value in values)
     return _adu(transaction_id, unit_id, body)
@@ -144,7 +142,9 @@ def _parse_dt(value: Any) -> datetime | None:
 class ModbusGateway(ProtocolGateway):
     protocol = Protocol.MODBUS
 
-    def __init__(self, config: GatewayConfig, mapper: Any, on_uplink: Any, logger: logging.Logger | None = None) -> None:
+    def __init__(
+        self, config: GatewayConfig, mapper: Any, on_uplink: Any, logger: logging.Logger | None = None
+    ) -> None:
         super().__init__(config, mapper, on_uplink, logger)
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
@@ -174,7 +174,7 @@ class ModbusGateway(ProtocolGateway):
                 asyncio.open_connection(self.config.host, self.config.port or 502),
                 timeout=self.config.timeout_s,
             )
-        except (OSError, asyncio.TimeoutError) as exc:
+        except (TimeoutError, OSError) as exc:
             raise AppError(
                 ErrorCode.GW_CONNECTION_FAILED,
                 "Modbus 设备连接失败",
@@ -300,7 +300,6 @@ class ModbusGateway(ProtocolGateway):
             word_order = str(point.metadata.get("wordOrder") or "big")
             return combine_registers(raw_values, point.data_type, word_order)
         return raw_values[0] if raw_values else None
-        return result
 
     # --------------------------------------------------------------- codec
     async def decode_uplink(self, frame: Any) -> UplinkMessage:
@@ -339,9 +338,7 @@ class ModbusGateway(ProtocolGateway):
             frame = build_write_single_register(self._next_transaction(), self._unit_id, address, values[0])
             function = 6
         else:
-            frame = build_write_multiple_registers(
-                self._next_transaction(), self._unit_id, address, values
-            )
+            frame = build_write_multiple_registers(self._next_transaction(), self._unit_id, address, values)
             function = 16
         return {
             "function": function,

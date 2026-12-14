@@ -109,7 +109,7 @@ def in_version_range(version: str, expression: str) -> bool:
     if expression in ("", "*"):
         return True
     parts = expression.split()
-    if len(parts) == 1 and not parts[0][0] in "<>=~^":
+    if len(parts) == 1 and parts[0][0] not in "<>=~^":
         return compare_semver(version, _normalize_partial(parts[0])) == 0
     for part in parts:
         match = re.match(r"^(>=|<=|>|<|=)?(\d+(?:\.\d+){0,2})$", part)
@@ -192,9 +192,7 @@ def parse_cursor_time(value: Any) -> datetime:
         try:
             parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
         except ValueError as exc:
-            raise AppError(
-                ErrorCode.INVALID_ARGUMENT, "非法游标时间", details={"value": value}
-            ) from exc
+            raise AppError(ErrorCode.INVALID_ARGUMENT, "非法游标时间", details={"value": value}) from exc
     else:
         raise AppError(ErrorCode.INVALID_ARGUMENT, "非法游标时间", details={"value": value})
     if parsed.tzinfo is None:

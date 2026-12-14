@@ -112,9 +112,7 @@ class EdgeAgentRepository:
         next_cursor = None
         if len(rows) > size and items:
             last = items[-1]
-            next_cursor = encode_cursor(
-                {"createdAt": cursor_time(last["created_at"]), "edgeId": last["edge_id"]}
-            )
+            next_cursor = encode_cursor({"createdAt": cursor_time(last["created_at"]), "edgeId": last["edge_id"]})
         return items, next_cursor
 
     async def delete(self, tenant_id: UUID, edge_id: str) -> bool:

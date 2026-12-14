@@ -23,9 +23,7 @@ class DriverService:
         self._audit = audit
         self._settings = settings
 
-    async def register(
-        self, raw: str | dict[str, Any], *, tenant_id: UUID, actor: str
-    ) -> dict[str, Any]:
+    async def register(self, raw: str | dict[str, Any], *, tenant_id: UUID, actor: str) -> dict[str, Any]:
         manifest = load_manifest(raw)
         verify_manifest_signature(manifest, self._settings.driver_signing_key)
         verify_platform_compatibility(manifest, self._settings.platform_version)
@@ -70,9 +68,7 @@ class DriverService:
         versions = await self._repo.list_versions(driver_id)
         return {**driver, "versions": versions}
 
-    async def list_drivers(
-        self, cursor: str | None, limit: int | None
-    ) -> tuple[list[dict[str, Any]], str | None]:
+    async def list_drivers(self, cursor: str | None, limit: int | None) -> tuple[list[dict[str, Any]], str | None]:
         rows, next_cursor = await self._repo.list_drivers(cursor, limit)
         for row in rows:
             row["versions"] = await self._repo.list_versions(row["driver_id"])
@@ -117,11 +113,7 @@ class DriverService:
             raise AppError(ErrorCode.DRV_UNSUPPORTED, "驱动不存在", details={"driverId": str(driver_id)})
         versions = await self._repo.list_versions(driver_id)
         current = driver.get("current_version")
-        candidates = [
-            item["version"]
-            for item in versions
-            if item["version"] != current
-        ]
+        candidates = [item["version"] for item in versions if item["version"] != current]
         if not candidates:
             raise AppError(ErrorCode.DRV_UNSUPPORTED, "无可回滚版本")
         target = candidates[0]

@@ -139,9 +139,7 @@ class CertificateAuthority:
     def __init__(self, cert_pem: str, key_pem: str) -> None:
         try:
             self._cert = x509.load_pem_x509_certificate(cert_pem.encode("utf-8"))
-            private_key = serialization.load_pem_private_key(
-                key_pem.encode("utf-8"), password=None
-            )
+            private_key = serialization.load_pem_private_key(key_pem.encode("utf-8"), password=None)
         except (ValueError, TypeError) as exc:
             raise AppError(
                 ErrorCode.SYS_DEPENDENCY_UNAVAILABLE,
@@ -156,12 +154,8 @@ class CertificateAuthority:
             )
         self._key = private_key
         try:
-            constraints = _check_extension(
-                self._cert, ExtensionOID.BASIC_CONSTRAINTS, "basicConstraints"
-            )
-            usage = _check_extension(
-                self._cert, ExtensionOID.KEY_USAGE, "keyUsage"
-            )
+            constraints = _check_extension(self._cert, ExtensionOID.BASIC_CONSTRAINTS, "basicConstraints")
+            usage = _check_extension(self._cert, ExtensionOID.KEY_USAGE, "keyUsage")
         except ValueError as exc:
             raise AppError(
                 ErrorCode.SYS_DEPENDENCY_UNAVAILABLE,
@@ -174,15 +168,12 @@ class CertificateAuthority:
                 "设备 CA 证书不具备签发能力",
                 details={"dependency": "device_ca"},
             )
-        if (
-            private_key.public_key().public_bytes(
-                serialization.Encoding.DER,
-                serialization.PublicFormat.SubjectPublicKeyInfo,
-            )
-            != self._cert.public_key().public_bytes(
-                serialization.Encoding.DER,
-                serialization.PublicFormat.SubjectPublicKeyInfo,
-            )
+        if private_key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        ) != self._cert.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
         ):
             raise AppError(
                 ErrorCode.SYS_DEPENDENCY_UNAVAILABLE,
@@ -192,12 +183,8 @@ class CertificateAuthority:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> CertificateAuthority:
-        cert_pem = _read_pem(
-            settings.device_ca_cert_pem, settings.device_ca_cert_file, "IOV_DEVICE_CA_CERT"
-        )
-        key_pem = _read_pem(
-            settings.device_ca_key_pem, settings.device_ca_key_file, "IOV_DEVICE_CA_KEY"
-        )
+        cert_pem = _read_pem(settings.device_ca_cert_pem, settings.device_ca_cert_file, "IOV_DEVICE_CA_CERT")
+        key_pem = _read_pem(settings.device_ca_key_pem, settings.device_ca_key_file, "IOV_DEVICE_CA_KEY")
         return cls(cert_pem, key_pem)
 
     @property
@@ -287,9 +274,7 @@ class CertificateAuthority:
                 ),
                 critical=True,
             )
-            .add_extension(
-                x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False
-            )
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
             .add_extension(x509.SubjectKeyIdentifier.from_public_key(public_key), critical=False)
             .add_extension(
                 x509.AuthorityKeyIdentifier.from_issuer_public_key(self._cert.public_key()),
@@ -301,9 +286,7 @@ class CertificateAuthority:
 
     def verify_device_certificate(self, cert: x509.Certificate) -> None:
         _verify_signed_by(cert, self._cert)
-        constraints = _check_extension(
-            cert, ExtensionOID.BASIC_CONSTRAINTS, "basicConstraints"
-        )
+        constraints = _check_extension(cert, ExtensionOID.BASIC_CONSTRAINTS, "basicConstraints")
         if constraints.ca:
             raise ValueError("device certificate must not be a CA")
         usage = _check_extension(cert, ExtensionOID.EXTENDED_KEY_USAGE, "extendedKeyUsage")
@@ -343,9 +326,7 @@ def ensure_ca_files(cert_file: str, key_file: str) -> CertificateAuthority:
     cert_path = Path(cert_file)
     key_path = Path(key_file)
     if cert_path.exists() and key_path.exists():
-        return CertificateAuthority(
-            cert_path.read_text(encoding="utf-8"), key_path.read_text(encoding="utf-8")
-        )
+        return CertificateAuthority(cert_path.read_text(encoding="utf-8"), key_path.read_text(encoding="utf-8"))
     if cert_path.exists() != key_path.exists():
         raise AppError(
             ErrorCode.SYS_DEPENDENCY_UNAVAILABLE,
@@ -385,9 +366,7 @@ def ensure_ca_files(cert_file: str, key_file: str) -> CertificateAuthority:
             ),
             critical=True,
         )
-        .add_extension(
-            x509.SubjectKeyIdentifier.from_public_key(private_key.public_key()), critical=False
-        )
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(private_key.public_key()), critical=False)
         .add_extension(
             x509.AuthorityKeyIdentifier.from_issuer_public_key(private_key.public_key()),
             critical=False,
@@ -522,9 +501,7 @@ class DeviceCertificateService:
             status="ACTIVE",
         )
         overlap_h = max(int(self._settings.cert_rotation_overlap_h), 0)
-        retained_until = min(
-            _aware(active["not_after"]), utcnow() + timedelta(hours=overlap_h)
-        )
+        retained_until = min(_aware(active["not_after"]), utcnow() + timedelta(hours=overlap_h))
         rotated_old = await self._repo.mark_rotating(
             tenant_id,
             active["cert_id"],
@@ -582,9 +559,7 @@ class DeviceCertificateService:
         updated = await self._repo.revoke(tenant_id, cert_id, reason=reason)
         assert updated is not None
         await self._push_deny(updated)
-        await self._repo.mark_identity_revoked(
-            tenant_id, device_id, fingerprint_sha256=updated["fingerprint_sha256"]
-        )
+        await self._repo.mark_identity_revoked(tenant_id, device_id, fingerprint_sha256=updated["fingerprint_sha256"])
         await self._audit.append(
             tenant_id,
             actor=actor,
@@ -597,9 +572,7 @@ class DeviceCertificateService:
         )
         return updated
 
-    async def get(
-        self, tenant_id: UUID, device_id: UUID, cert_id: UUID
-    ) -> dict[str, Any]:
+    async def get(self, tenant_id: UUID, device_id: UUID, cert_id: UUID) -> dict[str, Any]:
         row = await self._repo.get(tenant_id, device_id, cert_id)
         if row is None:
             raise AppError(
@@ -628,9 +601,7 @@ class DeviceCertificateService:
         return pem
 
     async def _push_deny(self, row: dict[str, Any]) -> None:
-        await self._redis.add_denied(
-            row["fingerprint_sha256"], self._settings.device_cert_deny_ttl_s
-        )
+        await self._redis.add_denied(row["fingerprint_sha256"], self._settings.device_cert_deny_ttl_s)
         # deny list 推送即视为 CRL 视图已刷新，保证吊销 ≤30 s 生效。
         await self._redis.set_str("auth:crl:updated_at", str(int(time.time())))
 
@@ -670,9 +641,7 @@ class DeviceCertificateService:
             try:
                 csr = x509.load_pem_x509_csr(csr_pem.encode("utf-8"))
             except (ValueError, TypeError) as exc:
-                raise AppError(
-                    ErrorCode.INVALID_ARGUMENT, "CSR PEM 非法", details={"field": "csrPem"}
-                ) from exc
+                raise AppError(ErrorCode.INVALID_ARGUMENT, "CSR PEM 非法", details={"field": "csrPem"}) from exc
             if not csr.is_signature_valid:
                 raise AppError(
                     ErrorCode.INVALID_ARGUMENT,

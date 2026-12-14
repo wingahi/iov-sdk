@@ -208,9 +208,7 @@ class Container:
         if not self.settings.cell_id:
             return
         endpoint = {"url": self.settings.cell_endpoint} if self.settings.cell_endpoint else {}
-        await self.cell_repo.upsert(
-            self.settings.cell_id, self.settings.region, endpoint, {"weight": 1}
-        )
+        await self.cell_repo.upsert(self.settings.cell_id, self.settings.region, endpoint, {"weight": 1})
 
     async def refresh_routing(self) -> None:
         cells = await self.cell_repo.list(self.settings.region or None)
@@ -275,7 +273,7 @@ class Container:
     async def _sleep(self, seconds: float) -> None:
         try:
             await asyncio.wait_for(self._stop.wait(), timeout=seconds)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return
 
 
@@ -336,9 +334,7 @@ def build_container(settings: Settings) -> Container:
 
     audit_repo_service = AuditService(audit_repo, redis)
     tenants = TenantService(tenant_repo, audit_repo)
-    lifecycle = LifecycleService(
-        registry_repo, audit_repo, heartbeat_interval_s=settings.heartbeat_default_interval_s
-    )
+    lifecycle = LifecycleService(registry_repo, audit_repo, heartbeat_interval_s=settings.heartbeat_default_interval_s)
     registry = RegistryService(
         db,
         registry_repo,
@@ -368,9 +364,7 @@ def build_container(settings: Settings) -> Container:
         dlq_replay_batch_limit=settings.northbound_dlq_replay_batch_limit,
     )
     channel_hub = NorthboundChannelHub(settings, registry_repo)
-    raw_policy = TenantConsumptionPolicyService(
-        consumption_policy_repo, cache_ttl_s=settings.raw_policy_cache_s
-    )
+    raw_policy = TenantConsumptionPolicyService(consumption_policy_repo, cache_ttl_s=settings.raw_policy_cache_s)
     consumer_monitor = ConsumerMonitor()
     normalizer = StreamNormalizer(
         registry_repo,
@@ -408,12 +402,8 @@ def build_container(settings: Settings) -> Container:
     credentials = CredentialService(credential_repo, redis, settings, audit_repo)
     auth = RequestAuthenticator(tokens, credentials, tenants, redis, settings)
     device_ca = CertificateAuthority.from_settings(settings)
-    certificates = DeviceCertificateService(
-        device_ca, cert_repo, registry_repo, audit_repo, redis, settings
-    )
-    device_access = DeviceAccessService(
-        device_ca, cert_repo, registry_repo, tenants, redis, settings
-    )
+    certificates = DeviceCertificateService(device_ca, cert_repo, registry_repo, audit_repo, redis, settings)
+    device_access = DeviceAccessService(device_ca, cert_repo, registry_repo, tenants, redis, settings)
     edge = EdgeService(edge_repo, registry_repo, model_repo, mapping, events, audit_repo, settings)
     ingest = DeviceIngestService(ingest_repo, tenants, redis, producer, settings)
     mqtt_bridge = MqttIngestBridge(ingest, settings)

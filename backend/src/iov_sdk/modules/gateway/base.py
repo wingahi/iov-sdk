@@ -12,17 +12,18 @@ import base64
 import binascii
 import logging
 from abc import ABC, abstractmethod
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import Enum
-from typing import Any, Awaitable, Callable
+from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
 from iov_sdk.kernel import iso, utcnow
 from iov_sdk.kernel.errors import AppError, ErrorCode
 
 
-class Protocol(str, Enum):
+class Protocol(StrEnum):
     """平台内置协议网关类型。"""
 
     MQTT = "MQTT"
@@ -63,7 +64,7 @@ def parse_protocol(value: str) -> Protocol:
         ) from exc
 
 
-class ConnectionState(str, Enum):
+class ConnectionState(StrEnum):
     DISCONNECTED = "DISCONNECTED"
     CONNECTING = "CONNECTING"
     CONNECTED = "CONNECTED"
@@ -221,9 +222,11 @@ class ProtocolGateway(ABC):
 
     async def _start(self) -> None:
         """子类实现真实的连接/监听；模拟模式不会调用。"""
+        return None
 
     async def _stop(self) -> None:
         """子类实现连接/监听释放。"""
+        return None
 
     # --------------------------------------------------------------- codec
     @abstractmethod

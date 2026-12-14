@@ -37,9 +37,7 @@ router = APIRouter(prefix="/v1", tags=["ingest"])
 
 # ------------------------------------------------------------------- HTTP
 @router.post("/ingest/http/messages", response_model=IngestResultOut, status_code=202)
-async def ingest_http_messages(
-    request: Request, container: Container = Depends(get_container)
-) -> IngestResultOut:
+async def ingest_http_messages(request: Request, container: Container = Depends(get_container)) -> IngestResultOut:
     raw = await request.body()
     if len(raw) > container.settings.ingest_max_body_bytes:
         raise AppError(
@@ -69,9 +67,7 @@ async def ingest_http_messages(
         if idempotency_key:
             messages[0] = messages[0].model_copy(
                 update={
-                    "event_id": event_id_from_idempotency_key(
-                        principal.tenant_id, principal.device_id, idempotency_key
-                    )
+                    "event_id": event_id_from_idempotency_key(principal.tenant_id, principal.device_id, idempotency_key)
                 }
             )
     outcome = await container.ingest.accept_http(principal, messages)
@@ -89,9 +85,7 @@ async def ingest_http_messages(
 
 # ------------------------------------------------------------------- MQTT
 @router.post("/ingest/mqtt/auth", response_model=MqttHookOut)
-async def mqtt_auth(
-    request: Request, container: Container = Depends(get_container)
-) -> MqttHookOut:
+async def mqtt_auth(request: Request, container: Container = Depends(get_container)) -> MqttHookOut:
     """EMQX HTTP 鉴权钩子；用户名格式 ``{tenantId}:{deviceKey}``。"""
     await _assert_internal_token(request, container)
     body = await _hook_payload(request)
@@ -112,9 +106,7 @@ async def mqtt_auth(
 
 
 @router.post("/ingest/mqtt/acl", response_model=MqttHookOut)
-async def mqtt_acl(
-    request: Request, container: Container = Depends(get_container)
-) -> MqttHookOut:
+async def mqtt_acl(request: Request, container: Container = Depends(get_container)) -> MqttHookOut:
     """EMQX HTTP ACL 钩子：设备只允许发布到自己的 up/event 主题。"""
     await _assert_internal_token(request, container)
     body = await _hook_payload(request)
@@ -147,9 +139,7 @@ async def raw_consumer_start(
     """开启原始报文消费；重复调用幂等。"""
     changed = await container.raw_consumer.start(actor=principal.subject)
     await _audit_consumer(container, principal, "ingest.consumer.start", changed)
-    return RawConsumerSwitchOut(
-        changed=changed, status=RawConsumerStatusOut(**container.raw_consumer.status())
-    )
+    return RawConsumerSwitchOut(changed=changed, status=RawConsumerStatusOut(**container.raw_consumer.status()))
 
 
 @router.post("/ingest/consumer/stop", response_model=RawConsumerSwitchOut)
@@ -160,14 +150,10 @@ async def raw_consumer_stop(
     """停止原始报文消费；重复调用幂等。"""
     changed = await container.raw_consumer.stop(actor=principal.subject)
     await _audit_consumer(container, principal, "ingest.consumer.stop", changed)
-    return RawConsumerSwitchOut(
-        changed=changed, status=RawConsumerStatusOut(**container.raw_consumer.status())
-    )
+    return RawConsumerSwitchOut(changed=changed, status=RawConsumerStatusOut(**container.raw_consumer.status()))
 
 
-@router.get(
-    "/ingest/tenants/{tenant_id}/policy", response_model=TenantConsumptionPolicyOut
-)
+@router.get("/ingest/tenants/{tenant_id}/policy", response_model=TenantConsumptionPolicyOut)
 async def get_tenant_consumption_policy(
     tenant_id: UUID,
     principal: Principal = Depends(require_permission("ingest:policy:read")),
@@ -183,9 +169,7 @@ async def get_tenant_consumption_policy(
     )
 
 
-@router.put(
-    "/ingest/tenants/{tenant_id}/policy", response_model=TenantConsumptionPolicyOut
-)
+@router.put("/ingest/tenants/{tenant_id}/policy", response_model=TenantConsumptionPolicyOut)
 async def put_tenant_consumption_policy(
     tenant_id: UUID,
     payload: TenantConsumptionPolicyIn,
@@ -200,9 +184,7 @@ async def put_tenant_consumption_policy(
             details={"mode": payload.mode, "allowed": sorted(POLICY_MODES)},
         )
     _assert_tenant_access(principal, tenant_id)
-    row = await container.raw_policy.set_mode(
-        tenant_id, mode=payload.mode, actor=principal.subject
-    )
+    row = await container.raw_policy.set_mode(tenant_id, mode=payload.mode, actor=principal.subject)
     await container.audit_repo.append(
         tenant_id,
         actor=principal.subject,
@@ -299,9 +281,7 @@ def _assert_tenant_access(principal: Principal, tenant_id: UUID) -> None:
     TenantService.enforce_isolation(principal.tenant_id, str(tenant_id))
 
 
-async def _audit_consumer(
-    container: Container, principal: Principal, action: str, changed: bool
-) -> None:
+async def _audit_consumer(container: Container, principal: Principal, action: str, changed: bool) -> None:
     try:
         tenant_id = UUID(principal.tenant_id)
     except ValueError:

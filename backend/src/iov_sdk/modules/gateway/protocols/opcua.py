@@ -259,10 +259,7 @@ def _request_header(handle: int = 1, timeout_ms: int = 10000) -> bytes:
 
 
 def build_hello(endpoint_url: str, buffer_size: int = 65536) -> bytes:
-    fields = (
-        struct.pack("<IIIII", 0, buffer_size, buffer_size, 0, 0)
-        + _string(endpoint_url)
-    )
+    fields = struct.pack("<IIIII", 0, buffer_size, buffer_size, 0, 0) + _string(endpoint_url)
     return b"HEL" + b"F" + struct.pack("<I", 8 + len(fields)) + fields
 
 
@@ -344,11 +341,7 @@ def build_read_request(nodes: list[str], sequence: int, request_id: int) -> byte
     nodes_encoded = struct.pack("<i", len(nodes))
     for node in nodes:
         nodes_encoded += (
-            encode_node_id(node)
-            + struct.pack("<I", 13)
-            + _string(None)
-            + struct.pack("<H", 0)
-            + _string(None)
+            encode_node_id(node) + struct.pack("<I", 13) + _string(None) + struct.pack("<H", 0) + _string(None)
         )
     body = (
         encode_node_id(_TYPE_READ_REQUEST)
@@ -370,11 +363,7 @@ def build_write_request(values: dict[str, Any], sequence: int, request_id: int) 
             + b"\x01"  # DataValue encoding mask: value
             + _encode_variant(value)
         )
-    return (
-        encode_node_id(_TYPE_WRITE_REQUEST)
-        + _request_header(request_id, 10000)
-        + encoded
-    )
+    return encode_node_id(_TYPE_WRITE_REQUEST) + _request_header(request_id, 10000) + encoded
 
 
 def build_message(channel_id: int, token_id: int, sequence: int, request_id: int, body: bytes) -> bytes:
@@ -531,7 +520,9 @@ def parse_write_response(data: bytes) -> list[int]:
 class OpcUaGateway(ProtocolGateway):
     protocol = Protocol.OPC_UA
 
-    def __init__(self, config: GatewayConfig, mapper: Any, on_uplink: Any, logger: logging.Logger | None = None) -> None:
+    def __init__(
+        self, config: GatewayConfig, mapper: Any, on_uplink: Any, logger: logging.Logger | None = None
+    ) -> None:
         super().__init__(config, mapper, on_uplink, logger)
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
@@ -542,9 +533,7 @@ class OpcUaGateway(ProtocolGateway):
         self._request_id = 0
         self._device_key = str(config.get("deviceKey") or config.get("device_key") or config.name)
         self._endpoint_url = str(
-            config.get("endpointUrl")
-            or config.get("endpoint_url")
-            or f"opc.tcp://{config.host}:{config.port or 4840}"
+            config.get("endpointUrl") or config.get("endpoint_url") or f"opc.tcp://{config.host}:{config.port or 4840}"
         )
 
     # ------------------------------------------------------------- lifecycle
@@ -580,7 +569,7 @@ class OpcUaGateway(ProtocolGateway):
             self._token_id = int(result["tokenId"])
         except AppError:
             raise
-        except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError) as exc:
+        except (TimeoutError, OSError, asyncio.IncompleteReadError) as exc:
             raise AppError(
                 ErrorCode.GW_CONNECTION_FAILED,
                 "OPC UA 端点连接失败",
@@ -602,9 +591,7 @@ class OpcUaGateway(ProtocolGateway):
             raise AppError(ErrorCode.GW_NOT_RUNNING, "OPC UA 连接未建立")
         header = await asyncio.wait_for(self._reader.readexactly(8), timeout=self.config.timeout_s)
         size = struct.unpack("<I", header[4:8])[0]
-        body = await asyncio.wait_for(
-            self._reader.readexactly(max(0, size - 8)), timeout=self.config.timeout_s
-        )
+        body = await asyncio.wait_for(self._reader.readexactly(max(0, size - 8)), timeout=self.config.timeout_s)
         return header + body
 
     async def _request(self, body_builder: Any) -> bytes:
@@ -613,9 +600,7 @@ class OpcUaGateway(ProtocolGateway):
         self._sequence = (self._sequence + 1) & 0xFFFFFFFF
         self._request_id = (self._request_id + 1) & 0xFFFFFFFF
         body = body_builder(self._sequence, self._request_id)
-        self._writer.write(
-            build_message(self._channel_id, self._token_id, self._sequence, self._request_id, body)
-        )
+        self._writer.write(build_message(self._channel_id, self._token_id, self._sequence, self._request_id, body))
         await self._writer.drain()
         return await self._read_message()
 
@@ -629,13 +614,11 @@ class OpcUaGateway(ProtocolGateway):
                 if points:
                     nodes = [point.source for point in points]
                     response = await self._request(
-                        lambda sequence, request_id: build_read_request(nodes, sequence, request_id)
+                        lambda sequence, request_id, nodes=nodes: build_read_request(nodes, sequence, request_id)
                     )
                     values = parse_read_response(response)
                     payload = {
-                        node: item.get("value")
-                        for node, item in zip(nodes, values)
-                        if "value" in item
+                        node: item.get("value") for node, item in zip(nodes, values, strict=False) if "value" in item
                     }
                     if payload:
                         await self._emit(
@@ -673,11 +656,7 @@ class OpcUaGateway(ProtocolGateway):
             data = base64.b64decode(frame.get("data", ""))
             nodes = list(frame.get("nodes") or [])
             values = parse_read_response(data)
-            payload = {
-                node: item.get("value")
-                for node, item in zip(nodes, values)
-                if "value" in item
-            }
+            payload = {node: item.get("value") for node, item in zip(nodes, values, strict=False) if "value" in item}
             return UplinkMessage(
                 payload={"nodes": payload},
                 device_key=frame.get("deviceKey") or self._device_key,
@@ -701,9 +680,7 @@ class OpcUaGateway(ProtocolGateway):
         body = build_write_request(nodes, 0, 0)
         return {
             "nodes": nodes,
-            "frame": bytes_to_frame(
-                build_message(self._channel_id, self._token_id, 0, 0, body)
-            ),
+            "frame": bytes_to_frame(build_message(self._channel_id, self._token_id, 0, 0, body)),
         }
 
     async def send_downlink(self, command: DownlinkCommand) -> dict[str, Any]:

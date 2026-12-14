@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from iov_sdk.kernel.errors import AppError, ErrorCode
 
-TERMINAL_STATES = frozenset(
-    {"SUCCEEDED", "REJECTED", "FAILED", "EXPIRED", "TIMEOUT", "CANCELED"}
-)
+TERMINAL_STATES = frozenset({"SUCCEEDED", "REJECTED", "FAILED", "EXPIRED", "TIMEOUT", "CANCELED"})
 
 STATE_RANK = {
     "CREATED": 0,
@@ -30,9 +28,7 @@ REPLY_TO_STATE = {
 ALLOWED: dict[str, frozenset[str]] = {
     "CREATED": frozenset({"QUEUED"}),
     "QUEUED": frozenset({"SENT", "REJECTED", "EXPIRED", "CANCELED", "QUEUED"}),
-    "SENT": frozenset(
-        {"ACKED", "REJECTED", "FAILED", "TIMEOUT", "CANCELED", "QUEUED"}
-    ),
+    "SENT": frozenset({"ACKED", "REJECTED", "FAILED", "TIMEOUT", "CANCELED", "QUEUED"}),
     "ACKED": frozenset({"RUNNING", "REJECTED", "FAILED", "TIMEOUT", "CANCELED", "QUEUED"}),
     "RUNNING": frozenset({"SUCCEEDED", "REJECTED", "FAILED", "TIMEOUT", "CANCELED", "QUEUED"}),
 }

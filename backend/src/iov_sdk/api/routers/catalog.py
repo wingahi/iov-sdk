@@ -47,9 +47,7 @@ async def create_vendor(
     principal: Principal = Depends(require_permission("vendor:write")),
     container: Container = Depends(get_container),
 ) -> VendorOut:
-    row = await container.registry.create_vendor(
-        tenant_id, payload.model_dump(), actor=principal.subject
-    )
+    row = await container.registry.create_vendor(tenant_id, payload.model_dump(), actor=principal.subject)
     return to_model(VendorOut, row)
 
 
@@ -61,9 +59,7 @@ async def list_vendors(
     _: Principal = Depends(require_permission("vendor:read")),
     container: Container = Depends(get_container),
 ) -> Page[VendorOut]:
-    rows, next_cursor = await container.registry.list_vendors(
-        tenant_id, cursor, limit_param(limit)
-    )
+    rows, next_cursor = await container.registry.list_vendors(tenant_id, cursor, limit_param(limit))
     return Page[VendorOut](items=[to_model(VendorOut, row) for row in rows], next_cursor=next_cursor)
 
 
@@ -74,9 +70,7 @@ async def create_device_model(
     principal: Principal = Depends(require_permission("device_model:write")),
     container: Container = Depends(get_container),
 ) -> DeviceModelOut:
-    row = await container.registry.create_device_model(
-        tenant_id, payload.model_dump(), actor=principal.subject
-    )
+    row = await container.registry.create_device_model(tenant_id, payload.model_dump(), actor=principal.subject)
     return to_model(DeviceModelOut, row)
 
 
@@ -89,12 +83,8 @@ async def list_device_models(
     _: Principal = Depends(require_permission("device_model:read")),
     container: Container = Depends(get_container),
 ) -> Page[DeviceModelOut]:
-    rows, next_cursor = await container.registry.list_device_models(
-        tenant_id, vendor_id, cursor, limit_param(limit)
-    )
-    return Page[DeviceModelOut](
-        items=[to_model(DeviceModelOut, row) for row in rows], next_cursor=next_cursor
-    )
+    rows, next_cursor = await container.registry.list_device_models(tenant_id, vendor_id, cursor, limit_param(limit))
+    return Page[DeviceModelOut](items=[to_model(DeviceModelOut, row) for row in rows], next_cursor=next_cursor)
 
 
 @router.get("/devices/export", response_model=ExportTaskOut)
@@ -126,12 +116,8 @@ async def create_device(
     principal: Principal = Depends(require_permission("device:write")),
     container: Container = Depends(get_container),
 ) -> Any:
-    row, created = await container.registry.create_device(
-        tenant_id, payload.model_dump(), actor=principal.subject
-    )
-    return JSONResponse(
-        status_code=201 if created else 200, content=dump(to_model(DeviceOut, row))
-    )
+    row, created = await container.registry.create_device(tenant_id, payload.model_dump(), actor=principal.subject)
+    return JSONResponse(status_code=201 if created else 200, content=dump(to_model(DeviceOut, row)))
 
 
 @router.get("/devices", response_model=DeviceListOut)
@@ -153,9 +139,7 @@ async def list_devices(
         cursor=cursor,
         limit=limit_param(limit),
     )
-    return DeviceListOut(
-        items=[to_model(DeviceOut, row) for row in rows], next_cursor=next_cursor
-    )
+    return DeviceListOut(items=[to_model(DeviceOut, row) for row in rows], next_cursor=next_cursor)
 
 
 @router.post("/devices/import", response_model=ImportTaskOut)
@@ -165,9 +149,7 @@ async def import_devices(
     principal: Principal = Depends(require_permission("device_import:write")),
     container: Container = Depends(get_container),
 ) -> ImportTaskOut:
-    task = await container.registry.import_devices(
-        tenant_id, payload.rows, actor=principal.subject
-    )
+    task = await container.registry.import_devices(tenant_id, payload.rows, actor=principal.subject)
     return import_task_out(task)
 
 
@@ -243,9 +225,7 @@ async def add_tag(
     principal: Principal = Depends(require_permission("tag:write")),
     container: Container = Depends(get_container),
 ) -> list[dict[str, str]]:
-    return await container.registry.add_tag(
-        tenant_id, device_id, payload.key, payload.value, actor=principal.subject
-    )
+    return await container.registry.add_tag(tenant_id, device_id, payload.key, payload.value, actor=principal.subject)
 
 
 @router.get("/devices/{device_id}/tags")

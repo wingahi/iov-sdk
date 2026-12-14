@@ -11,9 +11,10 @@ import logging
 import os
 import struct
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 from iov_sdk.kernel.errors import AppError, ErrorCode
 
@@ -37,9 +38,10 @@ def protocol_major(version: str) -> int:
 
 
 def negotiate_ipc_version(driver_version: str, core_version: str = "1.0") -> str:
-    if protocol_major(driver_version) != protocol_major(core_version) or protocol_major(
-        driver_version
-    ) != SUPPORTED_MAJOR:
+    if (
+        protocol_major(driver_version) != protocol_major(core_version)
+        or protocol_major(driver_version) != SUPPORTED_MAJOR
+    ):
         raise IpcProtocolError(
             "驱动 IPC 协议版本不兼容",
             details={"driver": driver_version, "core": core_version},
@@ -114,9 +116,9 @@ class DriverIpcServer:
 
     async def start(self) -> None:
         path = Path(self.socket_path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if path.exists():
-            path.unlink()
+        await asyncio.to_thread(path.parent.mkdir, parents=True, exist_ok=True)
+        if await asyncio.to_thread(path.exists):
+            await asyncio.to_thread(path.unlink)
         self._hello = asyncio.get_running_loop().create_future()
         self._server = await asyncio.start_unix_server(self._handle, path=str(path))
         os.chmod(path, self.socket_mode)
@@ -210,9 +212,7 @@ class DriverIpcServer:
                     {"type": "pong", "ts": message.get("ts")},
                 )
 
-    async def call(
-        self, method: str, params: dict[str, Any] | None = None, *, timeout_s: float = 5.0
-    ) -> Any:
+    async def call(self, method: str, params: dict[str, Any] | None = None, *, timeout_s: float = 5.0) -> Any:
         if self._writer is None or not self._connected.is_set():
             raise AppError(
                 ErrorCode.DRV_LOAD_FAILED,
@@ -282,9 +282,9 @@ class DriverIpcServer:
             await self._server.wait_closed()
             self._server = None
         path = Path(self.socket_path)
-        if path.exists():
+        if await asyncio.to_thread(path.exists):
             try:
-                path.unlink()
+                await asyncio.to_thread(path.unlink)
             except OSError:
                 pass
 
@@ -298,9 +298,7 @@ class DriverIpcClient:
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
 
-    async def connect(
-        self, *, driver_id: str, instance_id: str, capabilities: list[str] | None = None
-    ) -> None:
+    async def connect(self, *, driver_id: str, instance_id: str, capabilities: list[str] | None = None) -> None:
         self._reader, self._writer = await asyncio.open_unix_connection(self.socket_path)
         await write_frame(
             self._writer,

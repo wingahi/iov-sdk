@@ -12,7 +12,6 @@ import base64
 import hashlib
 import hmac
 import json
-import os
 import secrets
 import struct
 import sys
@@ -44,9 +43,7 @@ def public_endpoint(settings: Settings) -> str:
     return endpoint if "://" in endpoint else f"http://{endpoint}"
 
 
-def make_token(
-    settings: Settings, tenant_id: str, roles: list[str] | None = None
-) -> str:
+def make_token(settings: Settings, tenant_id: str, roles: list[str] | None = None) -> str:
     now = int(time.time())
     claims = {
         "sub": "seed-verifier",
@@ -62,9 +59,7 @@ def make_token(
     return jwt.encode(claims, settings.jwt_hs256_secret, algorithm="HS256")
 
 
-async def verify_pagination(
-    client: httpx.AsyncClient, headers: dict[str, str]
-) -> None:
+async def verify_pagination(client: httpx.AsyncClient, headers: dict[str, str]) -> None:
     """游标分页回归：第二页必须能正常解析游标中的 ISO 时间。"""
     endpoints = [
         "/v1/vendors",
@@ -84,9 +79,7 @@ async def verify_pagination(
         if not cursor:
             check(first.status_code == 200, f"pagination {path} -> single page")
             continue
-        second = await client.get(
-            path, headers=headers, params={"limit": 1, "cursor": cursor}
-        )
+        second = await client.get(path, headers=headers, params={"limit": 1, "cursor": cursor})
         second_body = second.json() if second.status_code == 200 else {}
         check(
             second.status_code == 200,
@@ -163,9 +156,7 @@ async def verify_http(settings: Settings, tenant_id: str) -> None:
         check(created.status_code == 201, f"create lifecycle device -> {created.status_code}")
         if created_body.get("deviceId"):
             try:
-                activated = await client.post(
-                    f"/v1/devices/{lifecycle_id}/activate", headers=headers
-                )
+                activated = await client.post(f"/v1/devices/{lifecycle_id}/activate", headers=headers)
                 activated_body = activated.json() if activated.status_code == 200 else {}
                 check(
                     activated.status_code == 200
@@ -173,9 +164,7 @@ async def verify_http(settings: Settings, tenant_id: str) -> None:
                     and bool(activated_body.get("activatedAt")),
                     f"activate device -> {activated.status_code}, status={activated_body.get('status')}",
                 )
-                heartbeat = await client.post(
-                    f"/v1/devices/{lifecycle_id}/heartbeat", headers=headers
-                )
+                heartbeat = await client.post(f"/v1/devices/{lifecycle_id}/heartbeat", headers=headers)
                 heartbeat_body = heartbeat.json() if heartbeat.status_code == 200 else {}
                 check(
                     heartbeat.status_code == 200
@@ -197,17 +186,14 @@ async def verify_http(settings: Settings, tenant_id: str) -> None:
                 )
                 published_body = published.json() if published.status_code == 201 else {}
                 check(published.status_code == 201, f"publish config -> {published.status_code}")
-                pull = await client.get(
-                    f"/v1/devices/{lifecycle_id}/config", headers=headers
-                )
+                pull = await client.get(f"/v1/devices/{lifecycle_id}/config", headers=headers)
                 pull_body = pull.json() if pull.status_code == 200 else {}
                 check(
                     pull.status_code == 200
                     and str(pull_body.get("versionId")) == str(published_body.get("versionId"))
                     and bool(pull_body.get("deliveryId"))
                     and pull_body.get("targetType") == "DEVICE",
-                    f"device config pull -> {pull.status_code}, "
-                    f"version={pull_body.get('version')}",
+                    f"device config pull -> {pull.status_code}, version={pull_body.get('version')}",
                 )
                 edge = await client.get(
                     "/v1/edges/verify-edge/config",
@@ -248,9 +234,7 @@ async def verify_http(settings: Settings, tenant_id: str) -> None:
         # 映射校验
         mappings = (await client.get("/v1/mappings", headers=headers)).json()["items"]
         for mapping in mappings:
-            result = await client.post(
-                f"/v1/mappings/{mapping['mappingId']}/validate", headers=headers
-            )
+            result = await client.post(f"/v1/mappings/{mapping['mappingId']}/validate", headers=headers)
             body = result.json() if result.status_code == 200 else {}
             check(
                 result.status_code == 200 and body.get("valid") is True,
@@ -291,9 +275,7 @@ async def verify_http(settings: Settings, tenant_id: str) -> None:
                 url.startswith(expected_prefix),
                 f"export download url host -> {url.split('/')[2] if '://' in url else url}",
             )
-            pilot_token = make_token(
-                settings, str(uuid5(NAMESPACE_URL, "iov-seed:tenant:pilot"))
-            )
+            pilot_token = make_token(settings, str(uuid5(NAMESPACE_URL, "iov-seed:tenant:pilot")))
             cross = await client.get(
                 f"/v1/exports/{task_id}",
                 headers={"Authorization": f"Bearer {pilot_token}"},
@@ -311,9 +293,7 @@ async def verify_device_certificates(settings: Settings, tenant_id: str) -> None
     from cryptography.x509.oid import NameOID
 
     headers = {"Authorization": f"Bearer {make_token(settings, tenant_id)}"}
-    read_only = {
-        "Authorization": f"Bearer {make_token(settings, tenant_id, ['readonly'])}"
-    }
+    read_only = {"Authorization": f"Bearer {make_token(settings, tenant_id, ['readonly'])}"}
     async with httpx.AsyncClient(base_url=BASE_URL, timeout=30.0) as client:
         device_id = str(uuid4())
         created = await client.post(
@@ -329,9 +309,7 @@ async def verify_device_certificates(settings: Settings, tenant_id: str) -> None
         if not check(created.status_code == 201, f"create cert device -> {created.status_code}"):
             return
         try:
-            activated = await client.post(
-                f"/v1/devices/{device_id}/activate", headers=headers
-            )
+            activated = await client.post(f"/v1/devices/{device_id}/activate", headers=headers)
             check(activated.status_code == 200, f"activate cert device -> {activated.status_code}")
 
             denied = await client.post(
@@ -351,16 +329,13 @@ async def verify_device_certificates(settings: Settings, tenant_id: str) -> None
                 issued.status_code == 201
                 and issued_body.get("status") == "ACTIVE"
                 and bool(issued_body.get("privateKeyPem"))
-                and str(issued_body.get("certificatePem", "")).startswith(
-                    "-----BEGIN CERTIFICATE-----"
-                ),
+                and str(issued_body.get("certificatePem", "")).startswith("-----BEGIN CERTIFICATE-----"),
                 f"issue certificate -> {issued.status_code}, status={issued_body.get('status')}",
             )
             if issued.status_code != 201:
                 return
             cert_id = issued_body["certId"]
             cert_pem = issued_body["certificatePem"]
-            cert_serial = int(issued_body["serialNumber"])
             cert_header = {"X-Client-Cert": quote(cert_pem, safe="")}
 
             duplicate = await client.post(
@@ -373,18 +348,14 @@ async def verify_device_certificates(settings: Settings, tenant_id: str) -> None
                 f"duplicate certificate rejected -> {duplicate.status_code}",
             )
 
-            listed = await client.get(
-                f"/v1/devices/{device_id}/certificates", headers=headers
-            )
+            listed = await client.get(f"/v1/devices/{device_id}/certificates", headers=headers)
             listed_body = listed.json() if listed.status_code == 200 else {}
             check(
                 listed.status_code == 200
                 and any(str(item.get("certId")) == str(cert_id) for item in listed_body.get("items", [])),
                 f"list certificates -> {listed.status_code}, items={len(listed_body.get('items', []))}",
             )
-            fetched = await client.get(
-                f"/v1/devices/{device_id}/certificates/{cert_id}", headers=headers
-            )
+            fetched = await client.get(f"/v1/devices/{device_id}/certificates/{cert_id}", headers=headers)
             check(fetched.status_code == 200, f"get certificate -> {fetched.status_code}")
 
             ca = await client.get("/v1/device-ca", headers=headers)
@@ -400,9 +371,7 @@ async def verify_device_certificates(settings: Settings, tenant_id: str) -> None
                 f"device CRL download -> {crl.status_code}, bytes={len(crl.content)}",
             )
 
-            handshake = await client.post(
-                "/v1/device-access/handshake", headers=cert_header
-            )
+            handshake = await client.post("/v1/device-access/handshake", headers=cert_header)
             handshake_body = handshake.json() if handshake.status_code == 200 else {}
             check(
                 handshake.status_code == 200
@@ -419,9 +388,7 @@ async def verify_device_certificates(settings: Settings, tenant_id: str) -> None
             check(malformed.status_code == 401, f"mtls malformed cert rejected -> {malformed.status_code}")
 
             rogue_key = ec.generate_private_key(ec.SECP256R1())
-            rogue_name = x509.Name(
-                [x509.NameAttribute(NameOID.COMMON_NAME, "rogue-device-ca")]
-            )
+            rogue_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "rogue-device-ca")])
             rogue_now = datetime.now(UTC)
             rogue_cert = (
                 x509.CertificateBuilder()
@@ -457,9 +424,7 @@ async def verify_device_certificates(settings: Settings, tenant_id: str) -> None
 
             # 轮换：设备自持私钥（CSR），平台不返回私钥
             csr_key = ec.generate_private_key(ec.SECP256R1())
-            csr = x509.CertificateSigningRequestBuilder().subject_name(
-                x509.Name([])
-            ).sign(csr_key, hashes.SHA256())
+            csr = x509.CertificateSigningRequestBuilder().subject_name(x509.Name([])).sign(csr_key, hashes.SHA256())
             csr_pem = csr.public_bytes(serialization.Encoding.PEM).decode("ascii")
             rotated = await client.post(
                 f"/v1/devices/{device_id}/certificates/rotate",
@@ -479,28 +444,19 @@ async def verify_device_certificates(settings: Settings, tenant_id: str) -> None
                 new_cert_pem = rotated_body["certificatePem"]
                 new_serial = int(rotated_body["serialNumber"])
                 new_header = {"X-Client-Cert": quote(new_cert_pem, safe="")}
-                old_hs = await client.post(
-                    "/v1/device-access/handshake", headers=cert_header
-                )
-                new_hs = await client.post(
-                    "/v1/device-access/handshake", headers=new_header
-                )
+                old_hs = await client.post("/v1/device-access/handshake", headers=cert_header)
+                new_hs = await client.post("/v1/device-access/handshake", headers=new_header)
                 check(
                     old_hs.status_code == 200 and new_hs.status_code == 200,
                     f"rotation dual-trust -> old={old_hs.status_code}, new={new_hs.status_code}",
                 )
 
-                heartbeat = await client.post(
-                    "/v1/device-access/heartbeat", headers=cert_header
-                )
+                heartbeat = await client.post("/v1/device-access/heartbeat", headers=cert_header)
                 check(
-                    heartbeat.status_code == 200
-                    and heartbeat.json().get("status") == "ACTIVE",
+                    heartbeat.status_code == 200 and heartbeat.json().get("status") == "ACTIVE",
                     f"mtls heartbeat -> {heartbeat.status_code}",
                 )
-                config_pull = await client.get(
-                    "/v1/device-access/config", headers=cert_header
-                )
+                config_pull = await client.get("/v1/device-access/config", headers=cert_header)
                 check(
                     config_pull.status_code in (200, 204),
                     f"mtls config pull -> {config_pull.status_code}",
@@ -516,12 +472,8 @@ async def verify_device_certificates(settings: Settings, tenant_id: str) -> None
                     revoked.status_code == 200 and revoked_body.get("status") == "REVOKED",
                     f"revoke certificate -> {revoked.status_code}, status={revoked_body.get('status')}",
                 )
-                revoked_hs = await client.post(
-                    "/v1/device-access/handshake", headers=new_header
-                )
-                old_hs_after = await client.post(
-                    "/v1/device-access/handshake", headers=cert_header
-                )
+                revoked_hs = await client.post("/v1/device-access/handshake", headers=new_header)
+                old_hs_after = await client.post("/v1/device-access/handshake", headers=cert_header)
                 check(
                     revoked_hs.status_code == 401 and old_hs_after.status_code == 200,
                     f"revoked cert denied, rotating cert allowed -> "
@@ -529,14 +481,8 @@ async def verify_device_certificates(settings: Settings, tenant_id: str) -> None
                 )
 
                 crl_after = await client.get("/v1/device-ca/crl")
-                crl_obj = (
-                    x509.load_pem_x509_crl(crl_after.content)
-                    if crl_after.status_code == 200
-                    else None
-                )
-                revoked_serials = (
-                    {entry.serial_number for entry in crl_obj} if crl_obj else set()
-                )
+                crl_obj = x509.load_pem_x509_crl(crl_after.content) if crl_after.status_code == 200 else None
+                revoked_serials = {entry.serial_number for entry in crl_obj} if crl_obj else set()
                 check(
                     new_serial in revoked_serials,
                     f"CRL contains revoked serial -> {new_serial in revoked_serials}",
@@ -545,9 +491,7 @@ async def verify_device_certificates(settings: Settings, tenant_id: str) -> None
             pilot = {
                 "Authorization": f"Bearer {make_token(settings, str(uuid5(NAMESPACE_URL, 'iov-seed:tenant:pilot')))}"
             }
-            cross = await client.get(
-                f"/v1/devices/{device_id}/certificates", headers=pilot
-            )
+            cross = await client.get(f"/v1/devices/{device_id}/certificates", headers=pilot)
             check(
                 cross.status_code in (403, 404),
                 f"certificate tenant isolation -> {cross.status_code}",
@@ -559,9 +503,7 @@ async def verify_device_certificates(settings: Settings, tenant_id: str) -> None
 async def verify_command_replies(settings: Settings, tenant_id: str) -> None:
     """设备 mTLS 与网关 JWT 两条回执入口：关联、状态流转、去重、迟到与错误语义。"""
     headers = {"Authorization": f"Bearer {make_token(settings, tenant_id)}"}
-    read_only = {
-        "Authorization": f"Bearer {make_token(settings, tenant_id, ['readonly'])}"
-    }
+    read_only = {"Authorization": f"Bearer {make_token(settings, tenant_id, ['readonly'])}"}
     async with httpx.AsyncClient(base_url=BASE_URL, timeout=30.0) as client:
         device_id = str(uuid4())
         created = await client.post(
@@ -647,16 +589,13 @@ async def verify_command_replies(settings: Settings, tenant_id: str) -> None:
                     "replyId": "verify-duplicate-succeeded",
                 },
             )
-            duplicate_again_body = (
-                duplicate_again.json() if duplicate_again.status_code == 200 else {}
-            )
+            duplicate_again_body = duplicate_again.json() if duplicate_again.status_code == 200 else {}
             check(
                 duplicate.status_code == 200
                 and duplicate_again.status_code == 200
                 and duplicate_again_body.get("duplicate") is True
                 and duplicate_again_body.get("state") == "SUCCEEDED",
-                f"duplicate reply -> {duplicate_again.status_code}, "
-                f"duplicate={duplicate_again_body.get('duplicate')}",
+                f"duplicate reply -> {duplicate_again.status_code}, duplicate={duplicate_again_body.get('duplicate')}",
             )
 
             late = await client.post(
@@ -680,8 +619,7 @@ async def verify_command_replies(settings: Settings, tenant_id: str) -> None:
 
             read_back = await client.get(f"/v1/commands/{command_id}", headers=headers)
             check(
-                read_back.status_code == 200
-                and read_back.json().get("state") == "SUCCEEDED",
+                read_back.status_code == 200 and read_back.json().get("state") == "SUCCEEDED",
                 f"command state after replies -> {read_back.json().get('state')}",
             )
 
@@ -707,8 +645,7 @@ async def verify_command_replies(settings: Settings, tenant_id: str) -> None:
                 by_key.status_code == 200
                 and str(by_key_body.get("commandId")) == str(key_cmd_body.get("commandId"))
                 and by_key_body.get("state") == "ACKED",
-                f"reply associated by idempotencyKey -> {by_key.status_code}, "
-                f"state={by_key_body.get('state')}",
+                f"reply associated by idempotencyKey -> {by_key.status_code}, state={by_key_body.get('state')}",
             )
 
             gateway_cmd = await client.post(
@@ -728,14 +665,10 @@ async def verify_command_replies(settings: Settings, tenant_id: str) -> None:
                 headers=headers,
                 json={"state": "timeout"},
             )
-            gateway_reply_body = (
-                gateway_reply.json() if gateway_reply.status_code == 200 else {}
-            )
+            gateway_reply_body = gateway_reply.json() if gateway_reply.status_code == 200 else {}
             check(
-                gateway_reply.status_code == 200
-                and gateway_reply_body.get("state") == "TIMEOUT",
-                f"gateway reply timeout -> {gateway_reply.status_code}, "
-                f"state={gateway_reply_body.get('state')}",
+                gateway_reply.status_code == 200 and gateway_reply_body.get("state") == "TIMEOUT",
+                f"gateway reply timeout -> {gateway_reply.status_code}, state={gateway_reply_body.get('state')}",
             )
             gateway_denied = await client.post(
                 f"/v1/devices/{device_id}/commands/{gateway_cid}/replies",
@@ -753,10 +686,8 @@ async def verify_command_replies(settings: Settings, tenant_id: str) -> None:
             )
             mismatch_body = mismatch.json() if mismatch.status_code == 400 else {}
             check(
-                mismatch.status_code == 400
-                and mismatch_body.get("code") == "CMD_REPLY_INVALID",
-                f"reply commandId mismatch -> {mismatch.status_code}, "
-                f"code={mismatch_body.get('code')}",
+                mismatch.status_code == 400 and mismatch_body.get("code") == "CMD_REPLY_INVALID",
+                f"reply commandId mismatch -> {mismatch.status_code}, code={mismatch_body.get('code')}",
             )
 
             unknown = await client.post(
@@ -814,12 +745,9 @@ async def verify_command_replies(settings: Settings, tenant_id: str) -> None:
                 headers=cert_header,
                 json={"state": "accepted"},
             )
-            missing_identifiers_body = (
-                missing_identifiers.json() if missing_identifiers.status_code == 400 else {}
-            )
+            missing_identifiers_body = missing_identifiers.json() if missing_identifiers.status_code == 400 else {}
             check(
-                missing_identifiers.status_code == 400
-                and missing_identifiers_body.get("code") == "CMD_REPLY_INVALID",
+                missing_identifiers.status_code == 400 and missing_identifiers_body.get("code") == "CMD_REPLY_INVALID",
                 f"reply without commandId/idempotencyKey -> {missing_identifiers.status_code}, "
                 f"code={missing_identifiers_body.get('code')}",
             )
@@ -861,10 +789,8 @@ async def verify_command_replies(settings: Settings, tenant_id: str) -> None:
             f"command_reply persistence -> rows={len(rows)}, states={[row['reply_state'] for row in rows]}",
         )
         check(
-            late_states == {"succeeded", "failed"}
-            and all(row["applied_state"] == "SUCCEEDED" for row in late_rows),
-            f"late reply detail -> late={sorted(late_states)}, "
-            f"applied={[row['applied_state'] for row in late_rows]}",
+            late_states == {"succeeded", "failed"} and all(row["applied_state"] == "SUCCEEDED" for row in late_rows),
+            f"late reply detail -> late={sorted(late_states)}, applied={[row['applied_state'] for row in late_rows]}",
         )
         command_row = await db.fetchrow(
             "SELECT state, late_reply FROM command WHERE tenant_id=$1 AND command_id=$2",
@@ -872,9 +798,7 @@ async def verify_command_replies(settings: Settings, tenant_id: str) -> None:
             UUID(str(command_id)),
         )
         check(
-            command_row is not None
-            and command_row["state"] == "SUCCEEDED"
-            and bool(command_row["late_reply"]),
+            command_row is not None and command_row["state"] == "SUCCEEDED" and bool(command_row["late_reply"]),
             f"command late_reply flag -> state={command_row['state'] if command_row else None}, "
             f"late={command_row['late_reply'] if command_row else None}",
         )
@@ -887,9 +811,7 @@ async def verify_command_replies(settings: Settings, tenant_id: str) -> None:
 async def verify_edge_agent(settings: Settings, tenant_id: str) -> None:
     """边缘代理：本地归一/单位换算/时钟偏差、阈值告警、断网缓存与有序补传去重。"""
     headers = {"Authorization": f"Bearer {make_token(settings, tenant_id)}"}
-    readonly = {
-        "Authorization": f"Bearer {make_token(settings, tenant_id, ['readonly'])}"
-    }
+    readonly = {"Authorization": f"Bearer {make_token(settings, tenant_id, ['readonly'])}"}
     device_id = str(uuid5(NAMESPACE_URL, "iov-seed:device:dev-th-0001"))
     edge_id = f"verify-edge-{uuid4().hex[:8]}"
     telemetry_id = str(uuid4())
@@ -916,10 +838,8 @@ async def verify_edge_agent(settings: Settings, tenant_id: str) -> None:
             )
             registered_body = registered.json() if registered.status_code == 200 else {}
             check(
-                registered.status_code == 200
-                and len(registered_body.get("thresholdRules") or []) == 1,
-                f"edge register -> {registered.status_code}, "
-                f"rules={len(registered_body.get('thresholdRules') or [])}",
+                registered.status_code == 200 and len(registered_body.get("thresholdRules") or []) == 1,
+                f"edge register -> {registered.status_code}, rules={len(registered_body.get('thresholdRules') or [])}",
             )
 
             now_ms = int(time.time() * 1000)
@@ -941,9 +861,7 @@ async def verify_edge_agent(settings: Settings, tenant_id: str) -> None:
             hot_events = hot_body.get("events") or []
             sent_ids |= {str(item.get("eventId")) for item in hot_events}
             check(
-                hot.status_code == 200
-                and hot_body.get("stored", 0) >= 2
-                and hot_body.get("duplicates") == 0,
+                hot.status_code == 200 and hot_body.get("stored", 0) >= 2 and hot_body.get("duplicates") == 0,
                 f"edge ingest normalize -> {hot.status_code}, stored={hot_body.get('stored')}",
             )
             check(
@@ -953,8 +871,7 @@ async def verify_edge_agent(settings: Settings, tenant_id: str) -> None:
                 f"edge unit conversion F->C -> {hot_body.get('conversions')}",
             )
             check(
-                abs(float(hot_body.get("skewSeconds") or 0)) > 300
-                and bool(hot_body.get("deviceTs", "").endswith("Z")),
+                abs(float(hot_body.get("skewSeconds") or 0)) > 300 and bool(hot_body.get("deviceTs", "").endswith("Z")),
                 f"edge device time normalize -> deviceTs={hot_body.get('deviceTs')}, "
                 f"skew={hot_body.get('skewSeconds')}",
             )
@@ -964,8 +881,7 @@ async def verify_edge_agent(settings: Settings, tenant_id: str) -> None:
                 if item.get("eventType") == "alarm"
             }
             check(
-                ("edge.overheat", "ACTIVE", "critical") in levels
-                and ("clock_skew", "ACTIVE", "warning") in levels,
+                ("edge.overheat", "ACTIVE", "critical") in levels and ("clock_skew", "ACTIVE", "warning") in levels,
                 f"edge local threshold alarms -> {sorted(levels)}",
             )
 
@@ -1038,8 +954,7 @@ async def verify_edge_agent(settings: Settings, tenant_id: str) -> None:
                 and online_body.get("sent") == pending
                 and online_body.get("remaining") == 0
                 and online_body.get("ordered") is True,
-                f"edge ordered replay -> sent={online_body.get('sent')}, "
-                f"remaining={online_body.get('remaining')}",
+                f"edge ordered replay -> sent={online_body.get('sent')}, remaining={online_body.get('remaining')}",
             )
             again = await client.post(
                 f"/v1/edges/{edge_id}/flush",
@@ -1048,9 +963,7 @@ async def verify_edge_agent(settings: Settings, tenant_id: str) -> None:
             )
             again_body = again.json() if again.status_code == 200 else {}
             check(
-                again.status_code == 200
-                and again_body.get("sent") == 0
-                and again_body.get("remaining") == 0,
+                again.status_code == 200 and again_body.get("sent") == 0 and again_body.get("remaining") == 0,
                 f"edge replay idempotent -> sent={again_body.get('sent')}",
             )
 
@@ -1090,9 +1003,7 @@ async def verify_gateways(settings: Settings, tenant_id: str) -> None:
     """南向协议网关：配置校验、生命周期、点位映射、六类协议编解码与错误码。"""
     headers = {"Authorization": f"Bearer {make_token(settings, tenant_id)}"}
     read_only = {"Authorization": f"Bearer {make_token(settings, tenant_id, ['readonly'])}"}
-    pilot = {
-        "Authorization": f"Bearer {make_token(settings, str(uuid5(NAMESPACE_URL, 'iov-seed:tenant:pilot')))}"
-    }
+    pilot = {"Authorization": f"Bearer {make_token(settings, str(uuid5(NAMESPACE_URL, 'iov-seed:tenant:pilot')))}"}
     suffix = uuid4().hex[:8]
     async with httpx.AsyncClient(base_url=BASE_URL, timeout=30.0) as client:
         devices = await client.get("/v1/devices", headers=headers, params={"limit": 50})
@@ -1151,8 +1062,7 @@ async def verify_gateways(settings: Settings, tenant_id: str) -> None:
                 json={"name": f"verify-gw-bad-{suffix}", "protocol": "FTP", "config": {}},
             )
             check(
-                unsupported.status_code == 400
-                and unsupported.json().get("code") == "GW_PROTOCOL_UNSUPPORTED",
+                unsupported.status_code == 400 and unsupported.json().get("code") == "GW_PROTOCOL_UNSUPPORTED",
                 f"unsupported gateway protocol -> {unsupported.status_code}",
             )
             missing_host = await client.post(
@@ -1165,8 +1075,7 @@ async def verify_gateways(settings: Settings, tenant_id: str) -> None:
                 },
             )
             check(
-                missing_host.status_code == 422
-                and missing_host.json().get("code") == "GW_CONFIG_INVALID",
+                missing_host.status_code == 422 and missing_host.json().get("code") == "GW_CONFIG_INVALID",
                 f"invalid gateway config -> {missing_host.status_code}",
             )
             missing_device = await client.post(
@@ -1201,9 +1110,7 @@ async def verify_gateways(settings: Settings, tenant_id: str) -> None:
                 json={"name": f"verify-gw-ro-{suffix}", "protocol": "HTTP", "config": {}},
             )
             check(denied.status_code == 403, f"gateway write requires permission -> {denied.status_code}")
-            cross = await client.get(
-                f"/v1/gateways/{gateway_ids['MQTT']}", headers=pilot
-            )
+            cross = await client.get(f"/v1/gateways/{gateway_ids['MQTT']}", headers=pilot)
             check(cross.status_code == 404, f"gateway tenant isolation -> {cross.status_code}")
 
             point_specs = {
@@ -1225,15 +1132,9 @@ async def verify_gateways(settings: Settings, tenant_id: str) -> None:
                     "data": base64.b64encode(
                         struct.pack(
                             ">I",
-                            len(
-                                json.dumps(
-                                    {"deviceKey": device_key, "payload": {"temperature": 23.5}}
-                                ).encode()
-                            ),
+                            len(json.dumps({"deviceKey": device_key, "payload": {"temperature": 23.5}}).encode()),
                         )
-                        + json.dumps(
-                            {"deviceKey": device_key, "payload": {"temperature": 23.5}}
-                        ).encode()
+                        + json.dumps({"deviceKey": device_key, "payload": {"temperature": 23.5}}).encode()
                     ).decode(),
                 },
                 "GB28181": {
@@ -1267,17 +1168,13 @@ async def verify_gateways(settings: Settings, tenant_id: str) -> None:
                     point.status_code == 201,
                     f"gateway point {protocol} -> {point.status_code}",
                 )
-                started = await client.post(
-                    f"/v1/gateways/{gateway_id}/start", headers=headers
-                )
+                started = await client.post(f"/v1/gateways/{gateway_id}/start", headers=headers)
                 started_body = started.json() if started.status_code == 200 else {}
                 check(
                     started.status_code == 200 and started_body.get("status") == "RUNNING",
                     f"start gateway {protocol} -> {started.status_code}",
                 )
-                health = await client.get(
-                    f"/v1/gateways/{gateway_id}/health", headers=headers
-                )
+                health = await client.get(f"/v1/gateways/{gateway_id}/health", headers=headers)
                 health_body = health.json() if health.status_code == 200 else {}
                 check(
                     health.status_code == 200 and health_body.get("status") == "CONNECTED",
@@ -1293,8 +1190,7 @@ async def verify_gateways(settings: Settings, tenant_id: str) -> None:
                     uplink.status_code == 200
                     and uplink_body.get("deviceKey") == device_key
                     and target in (uplink_body.get("decoded") or {}),
-                    f"gateway uplink {protocol} -> {uplink.status_code}, "
-                    f"decoded={uplink_body.get('decoded')}",
+                    f"gateway uplink {protocol} -> {uplink.status_code}, decoded={uplink_body.get('decoded')}",
                 )
                 downlink = await client.post(
                     f"/v1/gateways/{gateway_id}/downlink",
@@ -1311,12 +1207,9 @@ async def verify_gateways(settings: Settings, tenant_id: str) -> None:
                     f"gateway downlink {protocol} -> {downlink.status_code}",
                 )
                 if protocol == "MQTT":
-                    again = await client.post(
-                        f"/v1/gateways/{gateway_id}/start", headers=headers
-                    )
+                    again = await client.post(f"/v1/gateways/{gateway_id}/start", headers=headers)
                     check(
-                        again.status_code == 409
-                        and again.json().get("code") == "GW_ALREADY_RUNNING",
+                        again.status_code == 409 and again.json().get("code") == "GW_ALREADY_RUNNING",
                         f"gateway repeated start -> {again.status_code}",
                     )
                     duplicate_point = await client.post(
@@ -1346,8 +1239,7 @@ async def verify_gateways(settings: Settings, tenant_id: str) -> None:
                         },
                     )
                     check(
-                        bad_frame.status_code == 422
-                        and bad_frame.json().get("code") == "GW_DECODE_FAILED",
+                        bad_frame.status_code == 422 and bad_frame.json().get("code") == "GW_DECODE_FAILED",
                         f"gateway bad frame -> {bad_frame.status_code}",
                     )
                     no_device = await client.post(
@@ -1356,28 +1248,23 @@ async def verify_gateways(settings: Settings, tenant_id: str) -> None:
                         json={"service": "set", "params": {}},
                     )
                     check(
-                        no_device.status_code == 422
-                        and no_device.json().get("code") == "GW_ENCODE_FAILED",
+                        no_device.status_code == 422 and no_device.json().get("code") == "GW_ENCODE_FAILED",
                         f"gateway downlink missing device -> {no_device.status_code}",
                     )
-                    connections = await client.get(
-                        f"/v1/gateways/{gateway_id}/connections", headers=headers
+                    connections = await client.get(f"/v1/gateways/{gateway_id}/connections", headers=headers)
+                    connection_keys = (
+                        {item.get("deviceKey") for item in (connections.json().get("items") or [])}
+                        if connections.status_code == 200
+                        else set()
                     )
-                    connection_keys = {
-                        item.get("deviceKey")
-                        for item in (connections.json().get("items") or [])
-                    } if connections.status_code == 200 else set()
                     check(
                         device_key in connection_keys,
                         f"gateway connection registry -> {connection_keys}",
                     )
             if "TCP" in gateway_ids:
-                running_delete = await client.delete(
-                    f"/v1/gateways/{gateway_ids['TCP']}", headers=headers
-                )
+                running_delete = await client.delete(f"/v1/gateways/{gateway_ids['TCP']}", headers=headers)
                 check(
-                    running_delete.status_code == 409
-                    and running_delete.json().get("code") == "GW_INVALID_STATE",
+                    running_delete.status_code == 409 and running_delete.json().get("code") == "GW_INVALID_STATE",
                     f"delete running gateway -> {running_delete.status_code}",
                 )
         finally:
@@ -1502,8 +1389,7 @@ async def verify_direct_ingest(settings: Settings, tenant_id: str) -> None:
                 json={"messages": [message]},
             )
             check(
-                wrong_secret.status_code == 401
-                and wrong_secret.json().get("code") == "AUTH_INVALID_TOKEN",
+                wrong_secret.status_code == 401 and wrong_secret.json().get("code") == "AUTH_INVALID_TOKEN",
                 f"direct ingest bad secret -> {wrong_secret.status_code}",
             )
             missing_secret = await client.post(
@@ -1512,8 +1398,7 @@ async def verify_direct_ingest(settings: Settings, tenant_id: str) -> None:
                 json={"messages": [message]},
             )
             check(
-                missing_secret.status_code == 401
-                and missing_secret.json().get("code") == "AUTH_INVALID_TOKEN",
+                missing_secret.status_code == 401 and missing_secret.json().get("code") == "AUTH_INVALID_TOKEN",
                 f"direct ingest missing credential -> {missing_secret.status_code}",
             )
             cross_tenant = await client.post(
@@ -1526,8 +1411,7 @@ async def verify_direct_ingest(settings: Settings, tenant_id: str) -> None:
                 json={"messages": [message]},
             )
             check(
-                cross_tenant.status_code == 401
-                and cross_tenant.json().get("code") == "AUTH_INVALID_TOKEN",
+                cross_tenant.status_code == 401 and cross_tenant.json().get("code") == "AUTH_INVALID_TOKEN",
                 f"direct ingest tenant mismatch -> {cross_tenant.status_code}",
             )
             retired_resp = await client.post(
@@ -1540,8 +1424,7 @@ async def verify_direct_ingest(settings: Settings, tenant_id: str) -> None:
                 json={"messages": [message]},
             )
             check(
-                retired_resp.status_code == 409
-                and retired_resp.json().get("code") == "DEV_INVALID_STATE",
+                retired_resp.status_code == 409 and retired_resp.json().get("code") == "DEV_INVALID_STATE",
                 f"direct ingest retired device -> {retired_resp.status_code}",
             )
             tenant_conflict = await client.post(
@@ -1558,8 +1441,7 @@ async def verify_direct_ingest(settings: Settings, tenant_id: str) -> None:
                 },
             )
             check(
-                tenant_conflict.status_code == 403
-                and tenant_conflict.json().get("code") == "TENANT_MISMATCH",
+                tenant_conflict.status_code == 403 and tenant_conflict.json().get("code") == "TENANT_MISMATCH",
                 f"direct ingest message tenant conflict -> {tenant_conflict.status_code}",
             )
             device_conflict = await client.post(
@@ -1568,8 +1450,7 @@ async def verify_direct_ingest(settings: Settings, tenant_id: str) -> None:
                 json={"messages": [{**message, "eventId": str(uuid4()), "deviceId": str(uuid4())}]},
             )
             check(
-                device_conflict.status_code == 403
-                and device_conflict.json().get("code") == "FORBIDDEN",
+                device_conflict.status_code == 403 and device_conflict.json().get("code") == "FORBIDDEN",
                 f"direct ingest message device conflict -> {device_conflict.status_code}",
             )
             bad_payload = await client.post(
@@ -1578,8 +1459,7 @@ async def verify_direct_ingest(settings: Settings, tenant_id: str) -> None:
                 json={"messages": [{"eventType": "telemetry", "payload": {}}]},
             )
             check(
-                bad_payload.status_code == 422
-                and bad_payload.json().get("code") == "EVT_SCHEMA_INVALID",
+                bad_payload.status_code == 422 and bad_payload.json().get("code") == "EVT_SCHEMA_INVALID",
                 f"direct ingest empty payload -> {bad_payload.status_code}",
             )
             bad_json = await client.post(
@@ -1595,44 +1475,29 @@ async def verify_direct_ingest(settings: Settings, tenant_id: str) -> None:
             too_many = await client.post(
                 "/v1/ingest/http/messages",
                 headers=auth_headers,
-                json={
-                    "messages": [
-                        {"payload": {"temperature": 1}} for _ in range(max_batch + 1)
-                    ]
-                },
+                json={"messages": [{"payload": {"temperature": 1}} for _ in range(max_batch + 1)]},
             )
             check(
-                too_many.status_code == 422
-                and too_many.json().get("code") == "EVT_SCHEMA_INVALID",
+                too_many.status_code == 422 and too_many.json().get("code") == "EVT_SCHEMA_INVALID",
                 f"direct ingest batch limit -> {too_many.status_code}",
             )
             future_ts = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
             clock_skew = await client.post(
                 "/v1/ingest/http/messages",
                 headers=auth_headers,
-                json={
-                    "messages": [
-                        {**message, "eventId": str(uuid4()), "deviceTs": future_ts}
-                    ]
-                },
+                json={"messages": [{**message, "eventId": str(uuid4()), "deviceTs": future_ts}]},
             )
             check(
-                clock_skew.status_code == 422
-                and clock_skew.json().get("code") == "EVT_SCHEMA_INVALID",
+                clock_skew.status_code == 422 and clock_skew.json().get("code") == "EVT_SCHEMA_INVALID",
                 f"direct ingest clock skew -> {clock_skew.status_code}",
             )
             oversized = await client.post(
                 "/v1/ingest/http/messages",
                 headers=auth_headers,
-                json={
-                    "messages": [
-                        {"payload": {"blob": "x" * (settings.ingest_max_body_bytes + 1024)}}
-                    ]
-                },
+                json={"messages": [{"payload": {"blob": "x" * (settings.ingest_max_body_bytes + 1024)}}]},
             )
             check(
-                oversized.status_code == 413
-                and oversized.json().get("code") == "EVT_PAYLOAD_TOO_LARGE",
+                oversized.status_code == 413 and oversized.json().get("code") == "EVT_PAYLOAD_TOO_LARGE",
                 f"direct ingest body limit -> {oversized.status_code}",
             )
 
@@ -1655,14 +1520,9 @@ async def verify_direct_ingest(settings: Settings, tenant_id: str) -> None:
 
             redis_store = RedisStore(settings)
             await redis_store.connect()
-            qps_limit = int(
-                (device.get("labels") or {}).get("ingestQps") or settings.ingest_device_qps
-            )
+            qps_limit = int((device.get("labels") or {}).get("ingestQps") or settings.ingest_device_qps)
             window = int(time.time())
-            limit_keys = [
-                f"{INGEST_QPS_KEY}:{tenant_id}:{device_id}:{window + offset}"
-                for offset in range(3)
-            ]
+            limit_keys = [f"{INGEST_QPS_KEY}:{tenant_id}:{device_id}:{window + offset}" for offset in range(3)]
             try:
                 for key in limit_keys:
                     await redis_store.client.set(key, qps_limit, ex=10)
@@ -1682,11 +1542,7 @@ async def verify_direct_ingest(settings: Settings, tenant_id: str) -> None:
                     await redis_store.delete(key)
                 await redis_store.close()
 
-            hook_headers = (
-                {"X-Ingest-Token": settings.ingest_internal_token}
-                if settings.ingest_internal_token
-                else {}
-            )
+            hook_headers = {"X-Ingest-Token": settings.ingest_internal_token} if settings.ingest_internal_token else {}
             allow = await client.post(
                 "/v1/ingest/mqtt/auth",
                 headers=hook_headers,
@@ -1748,9 +1604,7 @@ async def verify_direct_ingest(settings: Settings, tenant_id: str) -> None:
                 check(connected, "direct ingest mqtt bridge connected")
 
                 before = await client.get("/v1/ingest/stats", headers=headers)
-                before_accepted = int(
-                    (before.json() if before.status_code == 200 else {}).get("mqttAccepted", 0)
-                )
+                before_accepted = int((before.json() if before.status_code == 200 else {}).get("mqttAccepted", 0))
                 mqtt_event = str(uuid4())
                 client_id = f"verify-mqtt-{suffix}"
                 mqtt_client = mqtt.Client(
@@ -1828,9 +1682,7 @@ def _sign_driver_manifest(manifest: dict[str, Any], key: str) -> dict[str, Any]:
     import hmac
 
     body = {item: value for item, value in manifest.items() if item != "signature"}
-    canonical = json.dumps(
-        body, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
+    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     value = hmac.new(key.encode("utf-8"), canonical, hashlib.sha256).hexdigest()
     return {**manifest, "signature": {"alg": "hmac-sha256", "value": value}}
 
@@ -1884,9 +1736,7 @@ async def _wait_device_event(
 ) -> bool:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        response = await client.get(
-            f"/v1/devices/{device_id}/events?eventType=telemetry&limit=50", headers=headers
-        )
+        response = await client.get(f"/v1/devices/{device_id}/events?eventType=telemetry&limit=50", headers=headers)
         items = response.json().get("items") or [] if response.status_code == 200 else []
         if any(str(item.get("eventKey")) == event_key for item in items):
             return True
@@ -1906,9 +1756,7 @@ async def _wait_device_alarm(
     deadline = time.monotonic() + timeout_s
     last = ""
     while time.monotonic() < deadline:
-        response = await client.get(
-            f"/v1/alarms?deviceId={device_id}&limit=50", headers=headers
-        )
+        response = await client.get(f"/v1/alarms?deviceId={device_id}&limit=50", headers=headers)
         items = response.json().get("items") or [] if response.status_code == 200 else []
         matched = [item for item in items if str(item.get("code")) == code]
         if matched:
@@ -2041,9 +1889,7 @@ async def _verify_startup_reconcile(settings: Settings, tenant_id: str, suffix: 
 
     headers = {"Authorization": f"Bearer {make_token(settings, tenant_id)}"}
     async with httpx.AsyncClient(base_url=BASE_URL, timeout=60.0) as client:
-        manifest = _sign_driver_manifest(
-            _driver_manifest(f"verify-rt-reconcile-{suffix}"), settings.driver_signing_key
-        )
+        manifest = _sign_driver_manifest(_driver_manifest(f"verify-rt-reconcile-{suffix}"), settings.driver_signing_key)
         created = await client.post("/v1/drivers", headers=headers, json=manifest)
         driver_id = (created.json() if created.status_code == 201 else {}).get("driverId")
     check(bool(driver_id), f"driver 接管用例注册驱动 -> {created.status_code}")
@@ -2082,8 +1928,7 @@ async def _verify_startup_reconcile(settings: Settings, tenant_id: str, suffix: 
             and container_id != "stale-container-id"
             and str(last_health.get("state")) == "RUNNING"
             and any(item["state"] == "STARTING" for item in history),
-            "后端重启接管遗留实例并复位旧 container/last_health -> "
-            f"state={row.get('state')} container={container_id}",
+            f"后端重启接管遗留实例并复位旧 container/last_health -> state={row.get('state')} container={container_id}",
         )
         health = await service.invoke(instance_id, "health", {})
         check(
@@ -2119,16 +1964,13 @@ async def _verify_sandbox_runtime_units() -> None:
 
     digest = "sha256:" + "a" * 64
     check(
-        immutable_image_reference("oci://registry.local/iov/demo:1.0.0", digest)
-        == f"registry.local/iov/demo@{digest}",
+        immutable_image_reference("oci://registry.local/iov/demo:1.0.0", digest) == f"registry.local/iov/demo@{digest}",
         "Docker 创建容器使用不可变 digest 引用",
     )
 
     rules = parse_egress_rules(["10.20.0.0/24:502", "fd00::/48:502"])
     check(
-        len(rules) == 2
-        and rules[0].render() == "10.20.0.0/24:502"
-        and rules[1].render() == "fd00::/48:502",
+        len(rules) == 2 and rules[0].render() == "10.20.0.0/24:502" and rules[1].render() == "fd00::/48:502",
         "CIDR+端口白名单解析 -> 10.20.0.0/24:502 / fd00::/48:502",
     )
     rejected = []
@@ -2189,13 +2031,9 @@ async def _verify_sandbox_runtime_units() -> None:
             )
         return httpx.Response(404, json={"errors": [{"code": "MANIFEST_UNKNOWN"}]})
 
-    oci = OciRegistryClient(
-        client=httpx.AsyncClient(transport=httpx.MockTransport(registry))
-    )
+    oci = OciRegistryClient(client=httpx.AsyncClient(transport=httpx.MockTransport(registry)))
     try:
-        resolved = await oci.resolve(
-            OciReference("registry.local", "iov/verify", digest=index_digest)
-        )
+        resolved = await oci.resolve(OciReference("registry.local", "iov/verify", digest=index_digest))
     finally:
         await oci.close()
     check(
@@ -2243,8 +2081,7 @@ async def _verify_sandbox_runtime_units() -> None:
     finally:
         await docker.close()
     check(
-        (captured.get("body") or {}).get("Image")
-        == f"registry.local/iov/verify@{digest}",
+        (captured.get("body") or {}).get("Image") == f"registry.local/iov/verify@{digest}",
         f"Docker 容器 Image 使用 digest -> {(captured.get('body') or {}).get('Image')}",
     )
 
@@ -2286,8 +2123,7 @@ async def verify_raw_consumption(settings: Settings, tenant_id: str) -> None:
         stopped = await client.post("/v1/ingest/consumer/stop", headers=headers)
         stopped_body = stopped.json() if stopped.status_code == 200 else {}
         check(
-            stopped.status_code == 200
-            and stopped_body.get("status", {}).get("running") is False,
+            stopped.status_code == 200 and stopped_body.get("status", {}).get("running") is False,
             f"raw consumer stop idempotent -> {stopped.status_code} {stopped_body.get('changed')}",
         )
         status = await client.get("/v1/ingest/consumer", headers=headers)
@@ -2338,7 +2174,7 @@ async def verify_raw_consumption(settings: Settings, tenant_id: str) -> None:
             and consumer_health.get("running") is True,
             f"readyz reflects raw consumer -> {consumer_health}",
         )
-        metrics = httpx.get(f"{BASE_URL}/metrics", timeout=20.0)
+        metrics = await client.get("/metrics", timeout=20.0)
         check(
             metrics.status_code == 200
             and "raw_consumer_running" in metrics.text
@@ -2364,9 +2200,7 @@ async def verify_raw_consumption(settings: Settings, tenant_id: str) -> None:
             json={"mode": "retain"},
         )
         check(repeat.status_code == 200, f"tenant consumption policy idempotent -> {repeat.status_code}")
-        fetched = await client.get(
-            f"/v1/ingest/tenants/{pilot_tenant}/policy", headers=headers
-        )
+        fetched = await client.get(f"/v1/ingest/tenants/{pilot_tenant}/policy", headers=headers)
         fetched_body = fetched.json() if fetched.status_code == 200 else {}
         check(
             fetched.status_code == 200 and fetched_body.get("mode") == "retain",
@@ -2419,15 +2253,12 @@ async def verify_raw_consumption(settings: Settings, tenant_id: str) -> None:
             # sensor.mapping 含 $mode 规则，缺省会按 MAP_RULE_MISSING 进 DLQ。
             "payload": {"temperature": 36.6, "humidity": 55, "mode": "0"},
         }
-        accepted = await client.post(
-            "/v1/ingest/http/messages", headers=auth_headers, json={"messages": [message]}
-        )
+        accepted = await client.post("/v1/ingest/http/messages", headers=auth_headers, json={"messages": [message]})
         check(accepted.status_code == 202, f"raw consumption ingest -> {accepted.status_code}")
         event_row = await poll_event(consume_event_id, kind="telemetry", expect=True)
         raw_ref = str((event_row or {}).get("raw_ref") or "")
         check(
-            event_row is not None
-            and raw_ref.startswith(f"s3://{settings.s3_bucket_raw}/raw/"),
+            event_row is not None and raw_ref.startswith(f"s3://{settings.s3_bucket_raw}/raw/"),
             f"raw consumption standard event rawRef -> {raw_ref}",
         )
         ingested = (
@@ -2499,9 +2330,7 @@ async def verify_raw_consumption(settings: Settings, tenant_id: str) -> None:
         )
 
         # 留存：只落对象存储与 raw_ingested，不产生标准遥测事件
-        retained = await client.put(
-            f"/v1/ingest/tenants/{tenant_id}/policy", headers=headers, json={"mode": "retain"}
-        )
+        retained = await client.put(f"/v1/ingest/tenants/{tenant_id}/policy", headers=headers, json={"mode": "retain"})
         check(retained.status_code == 200, f"tenant policy retain -> {retained.status_code}")
         retain_event_id = uuid4()
         retained_accepted = await client.post(
@@ -2549,9 +2378,7 @@ async def verify_raw_consumption(settings: Settings, tenant_id: str) -> None:
         )
 
         # 跳过：既不落对象存储，也不产生 raw_ingested 与标准事件
-        skipped = await client.put(
-            f"/v1/ingest/tenants/{tenant_id}/policy", headers=headers, json={"mode": "skip"}
-        )
+        skipped = await client.put(f"/v1/ingest/tenants/{tenant_id}/policy", headers=headers, json={"mode": "skip"})
         check(skipped.status_code == 200, f"tenant policy skip -> {skipped.status_code}")
         skip_event_id = uuid4()
         skipped_accepted = await client.post(
@@ -2574,8 +2401,7 @@ async def verify_raw_consumption(settings: Settings, tenant_id: str) -> None:
         await asyncio.sleep(2)
         skip_counts = await asyncio.to_thread(
             ch_query,
-            "SELECT count() AS c FROM iov.event FINAL WHERE event_id = "
-            f"'{skip_event_id}'",
+            f"SELECT count() AS c FROM iov.event FINAL WHERE event_id = '{skip_event_id}'",
         )
         skip_ingested = await asyncio.to_thread(
             ch_query,
@@ -2583,14 +2409,14 @@ async def verify_raw_consumption(settings: Settings, tenant_id: str) -> None:
             f"AND JSONExtractString(payload, 'sourceEventId') = '{skip_event_id}'",
         )
         check(
-            bool(skip_counts) and int(skip_counts[0]["c"]) == 0
-            and bool(skip_ingested) and int(skip_ingested[0]["c"]) == 0,
+            bool(skip_counts)
+            and int(skip_counts[0]["c"]) == 0
+            and bool(skip_ingested)
+            and int(skip_ingested[0]["c"]) == 0,
             f"tenant skip -> events={skip_counts[:1]} ingested={skip_ingested[:1]}",
         )
 
-        restored = await client.put(
-            f"/v1/ingest/tenants/{tenant_id}/policy", headers=headers, json={"mode": "consume"}
-        )
+        restored = await client.put(f"/v1/ingest/tenants/{tenant_id}/policy", headers=headers, json={"mode": "consume"})
         check(restored.status_code == 200, f"tenant policy restore -> {restored.status_code}")
         consumer_probe = await client.get("/v1/ingest/consumer", headers=headers)
         consumer_body = consumer_probe.json() if consumer_probe.status_code == 200 else {}
@@ -2603,12 +2429,9 @@ async def verify_raw_consumption(settings: Settings, tenant_id: str) -> None:
         )
 
         stopped_again = await client.post("/v1/ingest/consumer/stop", headers=headers)
-        stopped_again_body = (
-            stopped_again.json() if stopped_again.status_code == 200 else {}
-        )
+        stopped_again_body = stopped_again.json() if stopped_again.status_code == 200 else {}
         check(
-            stopped_again.status_code == 200
-            and stopped_again_body.get("status", {}).get("running") is False,
+            stopped_again.status_code == 200 and stopped_again_body.get("status", {}).get("running") is False,
             f"raw consumer stopped -> {stopped_again.status_code}",
         )
         repeat_stop = await client.post("/v1/ingest/consumer/stop", headers=headers)
@@ -2637,10 +2460,7 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
     read_only = {"Authorization": f"Bearer {make_token(settings, tenant_id, ['readonly'])}"}
     suffix = uuid4().hex[:8]
     check(
-        parse_oci_reference(
-            "oci://registry.local/iov/demo@sha256:" + "0" * 64
-        ).digest
-        == "sha256:" + "0" * 64,
+        parse_oci_reference("oci://registry.local/iov/demo@sha256:" + "0" * 64).digest == "sha256:" + "0" * 64,
         "OCI 引用解析 -> digest 保留",
     )
     check(
@@ -2648,9 +2468,7 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
         "OCI blob sha256 校验函数可用",
     )
     async with httpx.AsyncClient(base_url=BASE_URL, timeout=30.0) as client:
-        manifest = _sign_driver_manifest(
-            _driver_manifest(f"verify-rt-{suffix}"), settings.driver_signing_key
-        )
+        manifest = _sign_driver_manifest(_driver_manifest(f"verify-rt-{suffix}"), settings.driver_signing_key)
         created = await client.post("/v1/drivers", headers=headers, json=manifest)
         body = created.json() if created.status_code == 201 else {}
         check(
@@ -2668,32 +2486,25 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
             )
             rejected = await client.post("/v1/drivers", headers=headers, json=overloaded)
             check(
-                rejected.status_code == 400
-                and rejected.json().get("code") == "DRV_UNSUPPORTED",
+                rejected.status_code == 400 and rejected.json().get("code") == "DRV_UNSUPPORTED",
                 f"driver CPU 配额超限被拒绝 -> {rejected.status_code}",
             )
             open_net = _sign_driver_manifest(
-                _driver_manifest(
-                    f"verify-rt-net-{suffix}", network_allow=["0.0.0.0/0:443"]
-                ),
+                _driver_manifest(f"verify-rt-net-{suffix}", network_allow=["0.0.0.0/0:443"]),
                 settings.driver_signing_key,
             )
             rejected = await client.post("/v1/drivers", headers=headers, json=open_net)
             check(
-                rejected.status_code == 400
-                and rejected.json().get("code") == "DRV_UNSUPPORTED",
+                rejected.status_code == 400 and rejected.json().get("code") == "DRV_UNSUPPORTED",
                 f"driver 全网白名单被拒绝 -> {rejected.status_code}",
             )
             wide_net = _sign_driver_manifest(
-                _driver_manifest(
-                    f"verify-rt-net-wide-{suffix}", network_allow=["10.0.0.0/8:502"]
-                ),
+                _driver_manifest(f"verify-rt-net-wide-{suffix}", network_allow=["10.0.0.0/8:502"]),
                 settings.driver_signing_key,
             )
             rejected = await client.post("/v1/drivers", headers=headers, json=wide_net)
             check(
-                rejected.status_code == 400
-                and rejected.json().get("code") == "DRV_UNSUPPORTED",
+                rejected.status_code == 400 and rejected.json().get("code") == "DRV_UNSUPPORTED",
                 f"driver 过宽网段白名单被拒绝 -> {rejected.status_code}",
             )
             narrow_net = _sign_driver_manifest(
@@ -2741,8 +2552,7 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
             )
             info_body = info.json() if info.status_code == 200 else {}
             check(
-                info.status_code == 200
-                and (info_body.get("result") or {}).get("protocol") == "mock",
+                info.status_code == 200 and (info_body.get("result") or {}).get("protocol") == "mock",
                 f"driver IPC info -> {info.status_code}",
             )
             collected = await client.post(
@@ -2762,9 +2572,7 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
                 f"driver IPC 非法方法被拒绝 -> {bad.status_code}",
             )
 
-            health = await client.get(
-                f"/v1/driver-instances/{instance_id}/health", headers=headers
-            )
+            health = await client.get(f"/v1/driver-instances/{instance_id}/health", headers=headers)
             health_body = health.json() if health.status_code == 200 else {}
             snapshot = health_body.get("lastHealth") or {}
             check(
@@ -2776,27 +2584,19 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
             )
             metrics = await client.get("/metrics")
             check(
-                "driver_instance_state" in metrics.text
-                and "driver_health_cpu_percent" in metrics.text,
+                "driver_instance_state" in metrics.text and "driver_health_cpu_percent" in metrics.text,
                 "driver 指标暴露 -> driver_instance_state/driver_health_cpu_percent",
             )
 
-            restarted = await client.post(
-                f"/v1/driver-instances/{instance_id}/restart", headers=headers
-            )
+            restarted = await client.post(f"/v1/driver-instances/{instance_id}/restart", headers=headers)
             check(
-                restarted.status_code == 200
-                and restarted.json().get("state") in ("RESTARTING", "RUNNING"),
+                restarted.status_code == 200 and restarted.json().get("state") in ("RESTARTING", "RUNNING"),
                 f"driver 主动重启 -> {restarted.status_code}",
             )
-            running = await _wait_driver_instance(
-                client, headers, instance_id, states={"RUNNING"}, timeout_s=30
-            )
+            running = await _wait_driver_instance(client, headers, instance_id, states={"RUNNING"}, timeout_s=30)
             check(running.get("state") == "RUNNING", f"driver 重启后恢复 RUNNING -> {running.get('state')}")
 
-            before = await client.get(
-                f"/v1/driver-instances/{instance_id}", headers=headers
-            )
+            before = await client.get(f"/v1/driver-instances/{instance_id}", headers=headers)
             restarts = int((before.json() if before.status_code == 200 else {}).get("restartCount", 0))
             await client.post(
                 f"/v1/driver-instances/{instance_id}/invoke",
@@ -2815,21 +2615,16 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
                 int(recovered.get("restartCount", 0)) > restarts,
                 f"driver 异常退出自动拉起 -> restartCount={recovered.get('restartCount')}",
             )
-            history = await client.get(
-                f"/v1/driver-instances/{instance_id}/health", headers=headers
-            )
+            history = await client.get(f"/v1/driver-instances/{instance_id}/health", headers=headers)
             states = {
-                item.get("state")
-                for item in (history.json().get("history", []) if history.status_code == 200 else [])
+                item.get("state") for item in (history.json().get("history", []) if history.status_code == 200 else [])
             }
             check("CRASHED" in states, f"driver 崩溃事件入库 -> {sorted(states)}")
 
             # ---------------- 设备绑定：订阅事件、周期采集、配置推送 ----------------
             models = await client.get("/v1/device-models?limit=1", headers=headers)
             model_id = (
-                str(((models.json().get("items") or [{}])[0]).get("modelId") or "")
-                if models.status_code == 200
-                else ""
+                str(((models.json().get("items") or [{}])[0]).get("modelId") or "") if models.status_code == 200 else ""
             )
             check(bool(model_id), f"driver 事件用例需要已有物模型 -> {models.status_code}")
             device_id = ""
@@ -2853,9 +2648,7 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
                 device_id = str(created_body.get("deviceId") or candidate)
                 if str(created_body.get("cellId") or "") == str(settings.cell_id):
                     break
-            activated = await client.post(
-                f"/v1/devices/{device_id}/activate", headers=headers
-            )
+            activated = await client.post(f"/v1/devices/{device_id}/activate", headers=headers)
             check(
                 bool(device_id)
                 and created_device is not None
@@ -2874,9 +2667,7 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
                 subscribed.status_code == 201,
                 f"driver 订阅（JSON IPC 参数）-> {subscribed.status_code}",
             )
-            pushed = await _wait_device_event(
-                client, headers, device_id, event_key="driver.subscribed"
-            )
+            pushed = await _wait_device_event(client, headers, device_id, event_key="driver.subscribed")
             check(
                 pushed,
                 "driver 订阅后主动事件按 device 分发落库 -> eventKey=driver.subscribed",
@@ -2889,14 +2680,11 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
             )
             config_body = pushed_config.json() if pushed_config.status_code == 200 else {}
             check(
-                pushed_config.status_code == 200
-                and config_body.get("collectionIntervalS") == 0.5,
+                pushed_config.status_code == 200 and config_body.get("collectionIntervalS") == 0.5,
                 "driver 配置变更经 on_config 推送 -> "
                 f"{pushed_config.status_code} interval={config_body.get('collectionIntervalS')}",
             )
-            scheduled = await _wait_device_event(
-                client, headers, device_id, event_key="collect", timeout_s=20
-            )
+            scheduled = await _wait_device_event(client, headers, device_id, event_key="collect", timeout_s=20)
             check(scheduled, "driver 按 collection_interval 周期采集并落库 -> eventKey=collect")
             collection_metrics = await client.get("/metrics")
             check(
@@ -2906,13 +2694,9 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
 
             # ---------------- 熔断经 lifecycle 投影与恢复回切 ----------------
             for _ in range(5):
-                before_crash = await client.get(
-                    f"/v1/driver-instances/{instance_id}", headers=headers
-                )
+                before_crash = await client.get(f"/v1/driver-instances/{instance_id}", headers=headers)
                 crash_restarts = int(
-                    (before_crash.json() if before_crash.status_code == 200 else {}).get(
-                        "restartCount", 0
-                    )
+                    (before_crash.json() if before_crash.status_code == 200 else {}).get("restartCount", 0)
                 )
                 await client.post(
                     f"/v1/driver-instances/{instance_id}/invoke",
@@ -2922,62 +2706,41 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
                 deadline = time.monotonic() + 20
                 opened_state = ""
                 while time.monotonic() < deadline:
-                    current = await client.get(
-                        f"/v1/driver-instances/{instance_id}", headers=headers
-                    )
+                    current = await client.get(f"/v1/driver-instances/{instance_id}", headers=headers)
                     payload = current.json() if current.status_code == 200 else {}
                     opened_state = str(payload.get("state") or "")
                     if opened_state == "OPEN":
                         break
                     # 拉起成功后立即制造下一次崩溃，保持连续失败计数不被健康检查清零。
-                    if (
-                        opened_state == "RUNNING"
-                        and int(payload.get("restartCount", 0)) > crash_restarts
-                    ):
+                    if opened_state == "RUNNING" and int(payload.get("restartCount", 0)) > crash_restarts:
                         break
                     await asyncio.sleep(0.2)
                 if opened_state == "OPEN":
                     break
-            circuit_open = await _wait_driver_instance(
-                client, headers, instance_id, states={"OPEN"}, timeout_s=30
-            )
-            degraded = await _wait_device_status(
-                client, headers, device_id, status="DEGRADED"
-            )
+            circuit_open = await _wait_driver_instance(client, headers, instance_id, states={"OPEN"}, timeout_s=30)
+            degraded = await _wait_device_status(client, headers, device_id, status="DEGRADED")
             check(
                 circuit_open.get("state") == "OPEN" and degraded == "DEGRADED",
-                "熔断经 lifecycle 投影设备 DEGRADED -> "
-                f"{circuit_open.get('state')}/{degraded}",
+                f"熔断经 lifecycle 投影设备 DEGRADED -> {circuit_open.get('state')}/{degraded}",
             )
             alarm_state = await _wait_device_alarm(
                 client, headers, device_id, code="driver.circuit_open", state="ACTIVE"
             )
             check(alarm_state == "ACTIVE", f"熔断告警进入事件/告警通道 -> {alarm_state}")
 
-            restarted_open = await client.post(
-                f"/v1/driver-instances/{instance_id}/restart", headers=headers
-            )
-            recovered = await _wait_driver_instance(
-                client, headers, instance_id, states={"RUNNING"}, timeout_s=40
-            )
-            active_again = await _wait_device_status(
-                client, headers, device_id, status="ACTIVE"
-            )
-            cleared = await _wait_device_alarm(
-                client, headers, device_id, code="driver.circuit_open", state="CLEARED"
-            )
+            restarted_open = await client.post(f"/v1/driver-instances/{instance_id}/restart", headers=headers)
+            recovered = await _wait_driver_instance(client, headers, instance_id, states={"RUNNING"}, timeout_s=40)
+            active_again = await _wait_device_status(client, headers, device_id, status="ACTIVE")
+            cleared = await _wait_device_alarm(client, headers, device_id, code="driver.circuit_open", state="CLEARED")
             check(
                 restarted_open.status_code == 200
                 and recovered.get("state") == "RUNNING"
                 and active_again == "ACTIVE"
                 and cleared == "CLEARED",
-                "熔断恢复后设备回切 ACTIVE 且告警 CLEARED -> "
-                f"{active_again}/{cleared}",
+                f"熔断恢复后设备回切 ACTIVE 且告警 CLEARED -> {active_again}/{cleared}",
             )
 
-            container_id = str(
-                instance.get("containerId") or recovered.get("containerId") or ""
-            )
+            container_id = str(instance.get("containerId") or recovered.get("containerId") or "")
             check(bool(container_id), f"driver container_id 暴露 -> {container_id}")
             persist_db = Postgres(settings)
             await persist_db.connect()
@@ -3003,14 +2766,11 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
                 json={"version": "1.0.0"},
             )
             check(
-                duplicate.status_code == 500
-                and duplicate.json().get("code") == "DRV_LOAD_FAILED",
+                duplicate.status_code == 500 and duplicate.json().get("code") == "DRV_LOAD_FAILED",
                 f"driver 同版本重复启动被拒绝 -> {duplicate.status_code}",
             )
 
-            stopped = await client.post(
-                f"/v1/driver-instances/{instance_id}/stop", headers=headers
-            )
+            stopped = await client.post(f"/v1/driver-instances/{instance_id}/stop", headers=headers)
             check(
                 stopped.status_code == 200 and stopped.json().get("state") == "STOPPED",
                 f"driver 实例停止 -> {stopped.status_code}",
@@ -3021,15 +2781,12 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
                 json={"method": "info", "params": {}},
             )
             check(
-                offline.status_code == 500
-                and offline.json().get("code") == "DRV_LOAD_FAILED",
+                offline.status_code == 500 and offline.json().get("code") == "DRV_LOAD_FAILED",
                 f"driver 停止后拒绝调用 -> {offline.status_code}",
             )
         finally:
             if instance_id:
-                await client.post(
-                    f"/v1/driver-instances/{instance_id}/stop", headers=headers
-                )
+                await client.post(f"/v1/driver-instances/{instance_id}/stop", headers=headers)
 
     await _verify_startup_reconcile(settings, tenant_id, suffix)
 
@@ -3072,8 +2829,7 @@ async def verify_northbound_mqtt(settings: Settings, tenant_id: str) -> None:
     from iov_sdk.modules.stream import EventService, NorthboundMqttPublisher
 
     check(
-        isinstance(settings.northbound_mqtt_max_attempts, int)
-        and settings.northbound_mqtt_max_attempts >= 1,
+        isinstance(settings.northbound_mqtt_max_attempts, int) and settings.northbound_mqtt_max_attempts >= 1,
         f"northbound mqtt max_attempts -> {settings.northbound_mqtt_max_attempts}",
     )
     check(
@@ -3081,8 +2837,7 @@ async def verify_northbound_mqtt(settings: Settings, tenant_id: str) -> None:
         f"northbound mqtt qos -> {settings.northbound_mqtt_qos}",
     )
     check(
-        settings.northbound_mqtt_reconnect_min_delay_s
-        <= settings.northbound_mqtt_reconnect_max_delay_s,
+        settings.northbound_mqtt_reconnect_min_delay_s <= settings.northbound_mqtt_reconnect_max_delay_s,
         "northbound mqtt reconnect delay range -> ok",
     )
 
@@ -3090,9 +2845,7 @@ async def verify_northbound_mqtt(settings: Settings, tenant_id: str) -> None:
     if not broker_host:
         check(True, "northbound mqtt -> broker 未配置，跳过真实投递校验")
         return
-    broker_port = (
-        settings.northbound_mqtt_port if settings.northbound_mqtt_host else settings.mqtt_port
-    )
+    broker_port = settings.northbound_mqtt_port if settings.northbound_mqtt_host else settings.mqtt_port
     username = settings.northbound_mqtt_username or settings.mqtt_bridge_username
     password = settings.northbound_mqtt_password or settings.mqtt_bridge_password
 
@@ -3109,9 +2862,7 @@ async def verify_northbound_mqtt(settings: Settings, tenant_id: str) -> None:
     if username:
         subscriber.username_pw_set(username, password or None)
 
-    def on_connect(
-        client: Any, userdata: Any, flags: Any, reason_code: Any, properties: Any = None
-    ) -> None:
+    def on_connect(client: Any, userdata: Any, flags: Any, reason_code: Any, properties: Any = None) -> None:
         if not getattr(reason_code, "is_failure", True):
             client.subscribe(f"{topic_root}/#", qos=1)
             connected.set()
@@ -3123,8 +2874,8 @@ async def verify_northbound_mqtt(settings: Settings, tenant_id: str) -> None:
     subscriber.on_connect = on_connect
     subscriber.on_message = on_message
 
-    async def wait_topics(expected: set[str], timeout: float = 5.0) -> set[str]:
-        deadline = time.monotonic() + timeout
+    async def wait_topics(expected: set[str], timeout_s: float = 5.0) -> set[str]:
+        deadline = time.monotonic() + timeout_s
         while time.monotonic() < deadline:
             with received_lock:
                 seen = {topic for topic, _ in received}
@@ -3231,9 +2982,7 @@ async def verify_northbound_mqtt(settings: Settings, tenant_id: str) -> None:
                 with received_lock:
                     received.clear()
                 await events.dispatch(envelope)
-                expected = {
-                    f"{topic_root}/{name}" for name, _, hit in cases if hit
-                }
+                expected = {f"{topic_root}/{name}" for name, _, hit in cases if hit}
                 seen = await wait_topics(expected)
                 check(
                     expected.issubset(seen),
@@ -3316,8 +3065,7 @@ async def verify_northbound_webhook_dlq(settings: Settings, tenant_id: str) -> N
     from iov_sdk.modules.stream import EventService, NorthboundMqttPublisher
 
     check(
-        isinstance(settings.northbound_webhook_max_attempts, int)
-        and settings.northbound_webhook_max_attempts >= 1,
+        isinstance(settings.northbound_webhook_max_attempts, int) and settings.northbound_webhook_max_attempts >= 1,
         f"northbound webhook max_attempts -> {settings.northbound_webhook_max_attempts}",
     )
     check(
@@ -3519,24 +3267,19 @@ async def verify_northbound_webhook_dlq(settings: Settings, tenant_id: str) -> N
             with lock:
                 after_duplicate = len(received)
             check(
-                again.status_code == 200
-                and again_body.get("duplicate") is True
-                and after_duplicate == after,
+                again.status_code == 200 and again_body.get("duplicate") is True and after_duplicate == after,
                 f"replay idempotent -> {again.status_code}, duplicate={again_body.get('duplicate')}",
             )
             shown = await client.get(f"/v1/event-dlq/{dlq_id}", headers=headers)
+            shown_status = shown.json().get("status") if shown.status_code == 200 else shown.status_code
             check(
                 shown.status_code == 200 and shown.json().get("status") == "REPLAYED",
-                f"event_dlq after replay status -> {shown.json().get('status') if shown.status_code == 200 else shown.status_code}",
+                f"event_dlq after replay status -> {shown_status}",
             )
-            batch = await client.post(
-                "/v1/event-dlq/replay", headers=headers, json={"dlqIds": [dlq_id]}
-            )
+            batch = await client.post("/v1/event-dlq/replay", headers=headers, json={"dlqIds": [dlq_id]})
             batch_body = batch.json() if batch.status_code == 200 else {}
             check(
-                batch.status_code == 200
-                and batch_body.get("duplicates") == 1
-                and batch_body.get("replayed") == 0,
+                batch.status_code == 200 and batch_body.get("duplicates") == 1 and batch_body.get("replayed") == 0,
                 f"POST batch replay duplicate -> {batch.status_code}, {batch_body}",
             )
             with lock:
@@ -3556,9 +3299,7 @@ async def verify_inbound_webhook(settings: Settings, tenant_id: str) -> None:
     """北向入站 Webhook：配置、验签、时间窗、幂等、查询与停用/删除。"""
 
     def sign(secret: str, path: str, timestamp: str, nonce: str, raw: bytes) -> str:
-        canonical = (
-            f"POST\n{path}\n{timestamp}\n{nonce}\n{hashlib.sha256(raw).hexdigest()}"
-        )
+        canonical = f"POST\n{path}\n{timestamp}\n{nonce}\n{hashlib.sha256(raw).hexdigest()}"
         return hmac.new(secret.encode(), canonical.encode(), hashlib.sha256).hexdigest()
 
     check(
@@ -3581,9 +3322,7 @@ async def verify_inbound_webhook(settings: Settings, tenant_id: str) -> None:
     try:
         tables = {
             str(row["table_name"])
-            for row in await probe.fetch(
-                "SELECT table_name FROM information_schema.tables WHERE table_schema='public'"
-            )
+            for row in await probe.fetch("SELECT table_name FROM information_schema.tables WHERE table_schema='public'")
         }
         check(
             {"inbound_webhook", "inbound_webhook_delivery"}.issubset(tables),
@@ -3635,8 +3374,7 @@ async def verify_inbound_webhook(settings: Settings, tenant_id: str) -> None:
                 "/v1/inbound-webhooks", headers=headers, json={"name": name, "secret": secret}
             )
             check(
-                duplicate.status_code == 409
-                and duplicate.json().get("code") == "INBOUND_WEBHOOK_NAME_CONFLICT",
+                duplicate.status_code == 409 and duplicate.json().get("code") == "INBOUND_WEBHOOK_NAME_CONFLICT",
                 f"duplicate inbound webhook name -> {duplicate.status_code}",
             )
             forbidden = await client.post(
@@ -3699,8 +3437,7 @@ async def verify_inbound_webhook(settings: Settings, tenant_id: str) -> None:
                 content=conflict_raw,
             )
             check(
-                conflict.status_code == 409
-                and conflict.json().get("code") == "INBOUND_IDEMPOTENCY_CONFLICT",
+                conflict.status_code == 409 and conflict.json().get("code") == "INBOUND_IDEMPOTENCY_CONFLICT",
                 f"inbound idempotency conflict -> {conflict.status_code}",
             )
 
@@ -3715,8 +3452,7 @@ async def verify_inbound_webhook(settings: Settings, tenant_id: str) -> None:
                 content=raw,
             )
             check(
-                bad_signature.status_code == 401
-                and bad_signature.json().get("code") == "INBOUND_SIGNATURE_INVALID",
+                bad_signature.status_code == 401 and bad_signature.json().get("code") == "INBOUND_SIGNATURE_INVALID",
                 f"inbound bad signature -> {bad_signature.status_code}",
             )
 
@@ -3733,8 +3469,7 @@ async def verify_inbound_webhook(settings: Settings, tenant_id: str) -> None:
                 content=raw,
             )
             check(
-                expired.status_code == 401
-                and expired.json().get("code") == "INBOUND_TIMESTAMP_INVALID",
+                expired.status_code == 401 and expired.json().get("code") == "INBOUND_TIMESTAMP_INVALID",
                 f"inbound expired timestamp -> {expired.status_code}",
             )
 
@@ -3754,8 +3489,7 @@ async def verify_inbound_webhook(settings: Settings, tenant_id: str) -> None:
                 content=replay_raw,
             )
             check(
-                replay.status_code == 401
-                and replay.json().get("code") == "INBOUND_REPLAY_DETECTED",
+                replay.status_code == 401 and replay.json().get("code") == "INBOUND_REPLAY_DETECTED",
                 f"inbound nonce replay -> {replay.status_code}",
             )
 
@@ -3774,8 +3508,7 @@ async def verify_inbound_webhook(settings: Settings, tenant_id: str) -> None:
                 content=missing_raw,
             )
             check(
-                missing.status_code == 400
-                and missing.json().get("code") == "INBOUND_IDEMPOTENCY_KEY_REQUIRED",
+                missing.status_code == 400 and missing.json().get("code") == "INBOUND_IDEMPOTENCY_KEY_REQUIRED",
                 f"inbound missing idempotency key -> {missing.status_code}",
             )
 
@@ -3786,11 +3519,7 @@ async def verify_inbound_webhook(settings: Settings, tenant_id: str) -> None:
             )
             listed_body = listed.json() if listed.status_code == 200 else {}
             item = next(
-                (
-                    row
-                    for row in listed_body.get("items", [])
-                    if row.get("deliveryId") == delivery_id
-                ),
+                (row for row in listed_body.get("items", []) if row.get("deliveryId") == delivery_id),
                 None,
             )
             check(
@@ -3798,9 +3527,7 @@ async def verify_inbound_webhook(settings: Settings, tenant_id: str) -> None:
                 f"GET inbound deliveries -> {listed.status_code}",
             )
 
-            detail = await client.get(
-                f"/v1/inbound-webhooks/{webhook_id}/deliveries/{delivery_id}", headers=headers
-            )
+            detail = await client.get(f"/v1/inbound-webhooks/{webhook_id}/deliveries/{delivery_id}", headers=headers)
             check(
                 detail.status_code == 200 and detail.json().get("deliveryId") == delivery_id,
                 f"GET inbound delivery -> {detail.status_code}",
@@ -3813,12 +3540,9 @@ async def verify_inbound_webhook(settings: Settings, tenant_id: str) -> None:
                 and unknown_delivery.json().get("code") == "INBOUND_DELIVERY_NOT_FOUND",
                 f"GET unknown inbound delivery -> {unknown_delivery.status_code}",
             )
-            unknown_hook = await client.get(
-                f"/v1/inbound-webhooks/{uuid4()}", headers=headers
-            )
+            unknown_hook = await client.get(f"/v1/inbound-webhooks/{uuid4()}", headers=headers)
             check(
-                unknown_hook.status_code == 404
-                and unknown_hook.json().get("code") == "INBOUND_WEBHOOK_NOT_FOUND",
+                unknown_hook.status_code == 404 and unknown_hook.json().get("code") == "INBOUND_WEBHOOK_NOT_FOUND",
                 f"GET unknown inbound webhook -> {unknown_hook.status_code}",
             )
 
@@ -3842,15 +3566,12 @@ async def verify_inbound_webhook(settings: Settings, tenant_id: str) -> None:
                     "Content-Type": "application/json",
                     "X-IOV-Timestamp": disabled_ts,
                     "X-IOV-Nonce": disabled_nonce,
-                    "X-IOV-Signature": sign(
-                        secret, path, disabled_ts, disabled_nonce, disabled_raw
-                    ),
+                    "X-IOV-Signature": sign(secret, path, disabled_ts, disabled_nonce, disabled_raw),
                 },
                 content=disabled_raw,
             )
             check(
-                rejected.status_code == 403
-                and rejected.json().get("code") == "INBOUND_WEBHOOK_DISABLED",
+                rejected.status_code == 403 and rejected.json().get("code") == "INBOUND_WEBHOOK_DISABLED",
                 f"inbound disabled webhook -> {rejected.status_code}",
             )
         finally:
@@ -3873,10 +3594,7 @@ async def verify_credentials(settings: Settings, tenant_id: str) -> None:
         def signed(ak: str, sk: str, method: str = "GET", path: str = "/v1/devices") -> dict[str, str]:
             timestamp = str(int(time.time()))
             nonce = secrets.token_hex(8)
-            canonical = (
-                f"{method}\n{path}\n{timestamp}\n{nonce}\n"
-                f"{hashlib.sha256(b'').hexdigest()}"
-            )
+            canonical = f"{method}\n{path}\n{timestamp}\n{nonce}\n{hashlib.sha256(b'').hexdigest()}"
             signature = hmac.new(sk.encode(), canonical.encode(), hashlib.sha256).hexdigest()
             return {
                 "X-Access-Key": ak,
@@ -3913,10 +3631,7 @@ async def verify_credentials(settings: Settings, tenant_id: str) -> None:
             items = listed.json().get("items", []) if listed.status_code == 200 else []
             item = next((row for row in items if row.get("accessKey") == access_key), {})
             check(
-                listed.status_code == 200
-                and bool(item)
-                and "secretKey" not in item
-                and "secretHash" not in item,
+                listed.status_code == 200 and bool(item) and "secretKey" not in item and "secretHash" not in item,
                 f"credential list/detail 不返回 SK -> {listed.status_code}",
             )
             detail = await client.get(f"/v1/credentials/{access_key}", headers=headers)
@@ -3933,8 +3648,7 @@ async def verify_credentials(settings: Settings, tenant_id: str) -> None:
             check(allowed.status_code == 200, f"credential aksk sign -> {allowed.status_code}")
             replayed = await client.get("/v1/devices", headers=ok_headers)
             check(
-                replayed.status_code == 401
-                and replayed.json().get("code") == "AUTH_INVALID_TOKEN",
+                replayed.status_code == 401 and replayed.json().get("code") == "AUTH_INVALID_TOKEN",
                 f"credential nonce replay -> {replayed.status_code}",
             )
             bad = signed(access_key, secret)
@@ -3945,9 +3659,7 @@ async def verify_credentials(settings: Settings, tenant_id: str) -> None:
                 f"credential bad signature -> {invalid.status_code}",
             )
 
-            disabled = await client.post(
-                f"/v1/credentials/{access_key}/disable", headers=headers
-            )
+            disabled = await client.post(f"/v1/credentials/{access_key}/disable", headers=headers)
             blocked = await client.get("/v1/devices", headers=signed(access_key, secret))
             check(
                 disabled.status_code == 200
@@ -3955,14 +3667,10 @@ async def verify_credentials(settings: Settings, tenant_id: str) -> None:
                 and blocked.status_code == 401,
                 f"credential disable -> {disabled.status_code}/{blocked.status_code}",
             )
-            enabled = await client.post(
-                f"/v1/credentials/{access_key}/enable", headers=headers
-            )
+            enabled = await client.post(f"/v1/credentials/{access_key}/enable", headers=headers)
             restored = await client.get("/v1/devices", headers=signed(access_key, secret))
             check(
-                enabled.status_code == 200
-                and enabled.json().get("status") == "ACTIVE"
-                and restored.status_code == 200,
+                enabled.status_code == 200 and enabled.json().get("status") == "ACTIVE" and restored.status_code == 200,
                 f"credential enable -> {enabled.status_code}/{restored.status_code}",
             )
 
@@ -3975,9 +3683,7 @@ async def verify_credentials(settings: Settings, tenant_id: str) -> None:
             rotated_key = str(rotated_body.get("accessKey") or "")
             rotated_secret = str(rotated_body.get("secretKey") or "")
             old_ok = await client.get("/v1/devices", headers=signed(access_key, secret))
-            new_ok = await client.get(
-                "/v1/devices", headers=signed(rotated_key, rotated_secret)
-            )
+            new_ok = await client.get("/v1/devices", headers=signed(rotated_key, rotated_secret))
             check(
                 rotated.status_code == 201
                 and bool(rotated_key)
@@ -3988,32 +3694,22 @@ async def verify_credentials(settings: Settings, tenant_id: str) -> None:
                 f"credential rotate + 旧 SK 宽限期 -> {rotated.status_code}",
             )
 
-            revoked = await client.post(
-                f"/v1/credentials/{access_key}/revoke", headers=headers
-            )
-            old_denied = await client.get(
-                "/v1/devices", headers=signed(access_key, secret)
-            )
+            revoked = await client.post(f"/v1/credentials/{access_key}/revoke", headers=headers)
+            old_denied = await client.get("/v1/devices", headers=signed(access_key, secret))
             check(
                 revoked.status_code == 200
                 and revoked.json().get("status") == "REVOKED"
                 and old_denied.status_code == 401,
                 f"credential revoke -> {revoked.status_code}/{old_denied.status_code}",
             )
-            invalid_state = await client.post(
-                f"/v1/credentials/{access_key}/enable", headers=headers
-            )
+            invalid_state = await client.post(f"/v1/credentials/{access_key}/enable", headers=headers)
             check(
-                invalid_state.status_code == 409
-                and invalid_state.json().get("code") == "CREDENTIAL_INVALID_STATE",
+                invalid_state.status_code == 409 and invalid_state.json().get("code") == "CREDENTIAL_INVALID_STATE",
                 f"credential revoked enable -> {invalid_state.status_code}",
             )
-            cross_tenant = await client.get(
-                f"/v1/credentials/{rotated_key}", headers=pilot_headers
-            )
+            cross_tenant = await client.get(f"/v1/credentials/{rotated_key}", headers=pilot_headers)
             check(
-                cross_tenant.status_code == 404
-                and cross_tenant.json().get("code") == "CREDENTIAL_NOT_FOUND",
+                cross_tenant.status_code == 404 and cross_tenant.json().get("code") == "CREDENTIAL_NOT_FOUND",
                 f"credential cross-tenant -> {cross_tenant.status_code}",
             )
         finally:
@@ -4026,13 +3722,12 @@ async def verify_northbound_channels(settings: Settings, tenant_id: str) -> None
     """北向 WebSocket / SSE / gRPC：鉴权、过滤、心跳、背压与消息格式。"""
     import grpc
 
+    from iov_sdk.infra.repo import DeviceRegistryRepository
     from iov_sdk.modules.stream.channels import ChannelSubscriber, NorthboundChannelHub
     from iov_sdk.modules.stream.event_service import filter_matches
-    from iov_sdk.infra.repo import DeviceRegistryRepository
 
     check(
-        settings.northbound_stream_queue_size >= 1
-        and settings.northbound_stream_max_connections >= 1,
+        settings.northbound_stream_queue_size >= 1 and settings.northbound_stream_max_connections >= 1,
         f"northbound stream config -> queue={settings.northbound_stream_queue_size} "
         f"maxConnections={settings.northbound_stream_max_connections}",
     )
@@ -4076,8 +3771,7 @@ async def verify_northbound_channels(settings: Settings, tenant_id: str) -> None
     check(
         filter_matches({"eventTypes": ["alarm"]}, envelope, None) is False
         and filter_matches({"levels": ["critical"]}, envelope, None) is False
-        and filter_matches({"eventTypes": ["telemetry"], "levels": ["info"]}, envelope, None)
-        is True,
+        and filter_matches({"eventTypes": ["telemetry"], "levels": ["info"]}, envelope, None) is True,
         "northbound channel filter -> eventTypes/levels 语义一致",
     )
     db = Postgres(settings)
@@ -4087,9 +3781,7 @@ async def verify_northbound_channels(settings: Settings, tenant_id: str) -> None
         subscriber = await hub.open_subscription(
             UUID(tenant_id), {"deviceIds": [str(device_id)], "eventTypes": ["telemetry"]}
         )
-        other = await hub.open_subscription(
-            UUID(tenant_id), {"deviceIds": [str(uuid4())], "eventTypes": ["telemetry"]}
-        )
+        other = await hub.open_subscription(UUID(tenant_id), {"deviceIds": [str(uuid4())], "eventTypes": ["telemetry"]})
         delivered = await hub.publish(envelope)
         item = await asyncio.wait_for(subscriber.queue.get(), timeout=2)
         check(
@@ -4140,9 +3832,7 @@ async def verify_northbound_channels(settings: Settings, tenant_id: str) -> None
         check(no_auth.status_code == 401, f"northbound sse no auth -> {no_auth.status_code}")
         forbidden = await client.get("/v1/streams/status", headers={"Authorization": f"Bearer {vendor}"})
         check(forbidden.status_code == 403, f"northbound stream vendor -> {forbidden.status_code}")
-        readonly_status = await client.get(
-            "/v1/streams/status", headers={"Authorization": f"Bearer {readonly}"}
-        )
+        readonly_status = await client.get("/v1/streams/status", headers={"Authorization": f"Bearer {readonly}"})
         check(
             readonly_status.status_code == 200,
             f"northbound stream readonly -> {readonly_status.status_code}",
@@ -4190,18 +3880,11 @@ async def verify_northbound_channels(settings: Settings, tenant_id: str) -> None
                 AuditRepository(db_conn, settings.audit_hmac_key),
             )
             await db_conn.connect()
-            issued = await credentials.issue(
-                UUID(tenant_id), actor="verify-stream", roles=["readonly"], scopes=[]
-            )
+            issued = await credentials.issue(UUID(tenant_id), actor="verify-stream", roles=["readonly"], scopes=[])
             timestamp = str(int(time.time()))
             nonce = secrets.token_hex(8)
-            canonical = (
-                f"GET\n/v1/streams/sse\n{timestamp}\n{nonce}\n"
-                f"{hashlib.sha256(b'').hexdigest()}"
-            )
-            signature = hmac.new(
-                issued["secretKey"].encode(), canonical.encode(), hashlib.sha256
-            ).hexdigest()
+            canonical = f"GET\n/v1/streams/sse\n{timestamp}\n{nonce}\n{hashlib.sha256(b'').hexdigest()}"
+            signature = hmac.new(issued["secretKey"].encode(), canonical.encode(), hashlib.sha256).hexdigest()
             aksk_params = {
                 "accessKey": issued["accessKey"],
                 "signature": signature,
@@ -4216,9 +3899,7 @@ async def verify_northbound_channels(settings: Settings, tenant_id: str) -> None
                 async for line in response.aiter_lines():
                     if line.startswith("event: ready"):
                         break
-            await credentials.revoke(
-                UUID(tenant_id), issued["accessKey"], actor="verify-stream"
-            )
+            await credentials.revoke(UUID(tenant_id), issued["accessKey"], actor="verify-stream")
             await db_conn.close()
         finally:
             await redis.close()
@@ -4242,11 +3923,7 @@ async def verify_northbound_channels(settings: Settings, tenant_id: str) -> None
                 pong = message
                 break
         check(pong is not None and pong.get("ts") == 123, f"northbound ws pong -> {pong}")
-        await ws.send(
-            json.dumps(
-                {"type": "subscribe", "filter": {"eventTypes": ["alarm"], "levels": ["critical"]}}
-            )
-        )
+        await ws.send(json.dumps({"type": "subscribe", "filter": {"eventTypes": ["alarm"], "levels": ["critical"]}}))
         resubscribed = None
         for _ in range(3):
             message = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
@@ -4254,16 +3931,14 @@ async def verify_northbound_channels(settings: Settings, tenant_id: str) -> None
                 resubscribed = message
                 break
         check(
-            resubscribed is not None
-            and resubscribed.get("filter", {}).get("eventTypes") == ["alarm"],
+            resubscribed is not None and resubscribed.get("filter", {}).get("eventTypes") == ["alarm"],
             f"northbound ws resubscribe -> {resubscribed}",
         )
     try:
         async with websockets.connect(ws_base) as ws:
             denied = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
             check(
-                denied.get("type") == "error"
-                and (denied.get("error") or {}).get("code") == "AUTH_INVALID_TOKEN",
+                denied.get("type") == "error" and (denied.get("error") or {}).get("code") == "AUTH_INVALID_TOKEN",
                 f"northbound ws no auth -> {denied.get('error')}",
             )
     except Exception as exc:  # noqa: BLE001 - 握手阶段拒绝
@@ -4279,9 +3954,7 @@ async def verify_northbound_channels(settings: Settings, tenant_id: str) -> None
     encode = lambda value: json.dumps(value).encode("utf-8")  # noqa: E731
     decode = lambda value: json.loads(value.decode("utf-8"))  # noqa: E731
     try:
-        ping = channel.unary_unary(
-            ping_path, request_serializer=encode, response_deserializer=decode
-        )
+        ping = channel.unary_unary(ping_path, request_serializer=encode, response_deserializer=decode)
         response = await ping({}, metadata=(("authorization", f"Bearer {token}"),), timeout=5)
         check(
             response.get("status") == "ok",
@@ -4295,9 +3968,7 @@ async def verify_northbound_channels(settings: Settings, tenant_id: str) -> None
                 exc.code() == grpc.StatusCode.UNAUTHENTICATED,
                 f"northbound grpc no auth -> {exc.code()}",
             )
-        stream = channel.unary_stream(
-            stream_path, request_serializer=encode, response_deserializer=decode
-        )
+        stream = channel.unary_stream(stream_path, request_serializer=encode, response_deserializer=decode)
         call = stream(
             {"filter": {"eventTypes": ["telemetry"]}},
             metadata=(("authorization", f"Bearer {token}"),),
@@ -4363,9 +4034,7 @@ async def verify_infra(settings: Settings, tenant_id: str) -> None:
     db = Postgres(settings)
     await db.connect()
     try:
-        chain = await AuditRepository(db, settings.audit_hmac_key).verify(
-            uuid5(NAMESPACE_URL, "iov-seed:tenant:demo")
-        )
+        chain = await AuditRepository(db, settings.audit_hmac_key).verify(uuid5(NAMESPACE_URL, "iov-seed:tenant:demo"))
         check(chain["valid"], f"audit hash chain -> valid={chain['valid']}, checked={chain['checked']}")
     finally:
         await db.close()
@@ -4447,9 +4116,7 @@ async def verify_jwt_modes(settings: Settings) -> None:
         redis_store = RedisStore(settings)
         await redis_store.connect()
         try:
-            hs_verifier = TokenVerifier(
-                settings.model_copy(update={"jwt_verify_mode": "hs256"}), redis_store
-            )
+            hs_verifier = TokenVerifier(settings.model_copy(update={"jwt_verify_mode": "hs256"}), redis_store)
             principal = await hs_verifier.verify(hs_token)
             check(principal.tenant_id == tenant, "jwt hs256 mode -> verified")
             try:

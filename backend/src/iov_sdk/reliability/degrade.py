@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 
 from iov_sdk.reliability.circuit import CircuitBreaker, DepState
 
 
-class DegradeLevel(str, Enum):
+class DegradeLevel(StrEnum):
     L0_NORMAL = "L0"
     L1_READ_DEGRADED = "L1"
     L2_WRITE_DEGRADED = "L2"

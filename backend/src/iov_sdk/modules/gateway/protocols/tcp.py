@@ -69,7 +69,9 @@ def decode_frame(data: bytes, framing: str = "length-prefixed") -> dict[str, Any
 class TcpGateway(ProtocolGateway):
     protocol = Protocol.TCP
 
-    def __init__(self, config: GatewayConfig, mapper: Any, on_uplink: Any, logger: logging.Logger | None = None) -> None:
+    def __init__(
+        self, config: GatewayConfig, mapper: Any, on_uplink: Any, logger: logging.Logger | None = None
+    ) -> None:
         super().__init__(config, mapper, on_uplink, logger)
         self._server: asyncio.AbstractServer | None = None
         self._writers: dict[str, asyncio.StreamWriter] = {}
@@ -172,7 +174,11 @@ class TcpGateway(ProtocolGateway):
             data = {"value": data}
         payload = data.get("payload") if isinstance(data.get("payload"), dict) else data.get("data")
         if not isinstance(payload, dict):
-            payload = {key: value for key, value in data.items() if key not in ("deviceKey", "eventType", "eventKey", "deviceTs")}
+            payload = {
+                key: value
+                for key, value in data.items()
+                if key not in ("deviceKey", "eventType", "eventKey", "deviceTs")
+            }
         return UplinkMessage(
             payload=payload,
             device_key=data.get("deviceKey") or data.get("device_key"),

@@ -50,9 +50,7 @@ class RedisStore:
             await self._client.aclose()
             self._client = None
 
-    async def rate_limit(
-        self, key: str, limit: int, window_s: int, amount: int = 1
-    ) -> tuple[bool, int]:
+    async def rate_limit(self, key: str, limit: int, window_s: int, amount: int = 1) -> tuple[bool, int]:
         """固定窗口计数；返回 (是否放行, 建议 Retry-After 秒)。"""
         if limit <= 0:
             return True, 0

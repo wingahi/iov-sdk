@@ -85,11 +85,7 @@ class CredentialService:
         return self._aead.decrypt(raw[:12], raw[12:], b"iov-aksk").decode("utf-8")
 
     def _expiry(self, expires_in_days: int | None) -> datetime:
-        days = (
-            self._settings.credential_default_expiry_days
-            if expires_in_days is None
-            else expires_in_days
-        )
+        days = self._settings.credential_default_expiry_days if expires_in_days is None else expires_in_days
         maximum = self._settings.credential_max_expiry_days
         if days < 1 or days > maximum:
             raise AppError(
@@ -161,9 +157,7 @@ class CredentialService:
         )
         return updated
 
-    async def set_enabled(
-        self, tenant_id: UUID, access_key: str, *, enabled: bool, actor: str
-    ) -> dict[str, Any]:
+    async def set_enabled(self, tenant_id: UUID, access_key: str, *, enabled: bool, actor: str) -> dict[str, Any]:
         row = await self._require(tenant_id, access_key)
         if row.get("revoked_at") is not None:
             raise AppError(
@@ -181,9 +175,7 @@ class CredentialService:
             return row
         if not enabled and row.get("disabled_at") is not None:
             return row
-        updated = await self._repo.set_disabled(
-            tenant_id, access_key, disabled=not enabled
-        )
+        updated = await self._repo.set_disabled(tenant_id, access_key, disabled=not enabled)
         if updated is None:
             updated = await self._require(tenant_id, access_key)
         await self._record_audit(
@@ -225,9 +217,7 @@ class CredentialService:
         grace_s = max(int(self._settings.credential_rotation_grace_s), 0)
         grace_until = datetime.now(UTC) + timedelta(seconds=grace_s)
         old_expires = row.get("expires_at")
-        retained_until = (
-            min(_aware(old_expires), grace_until) if old_expires is not None else grace_until
-        )
+        retained_until = min(_aware(old_expires), grace_until) if old_expires is not None else grace_until
         previous = await self._repo.mark_rotated(
             tenant_id,
             access_key,

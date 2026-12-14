@@ -42,17 +42,14 @@ class DeviceIngestRepository:
             )
         else:
             rows = await self._db.fetch(
-                _SELECT
-                + " WHERE d.device_key=$1 AND d.tenant_id=$2 AND d.deleted_at IS NULL LIMIT $3",
+                _SELECT + " WHERE d.device_key=$1 AND d.tenant_id=$2 AND d.deleted_at IS NULL LIMIT $3",
                 device_key,
                 tenant_id,
                 limit,
             )
         return [_row(row) for row in rows]
 
-    async def get_device(
-        self, tenant_id: UUID, device_id: UUID
-    ) -> dict[str, Any] | None:
+    async def get_device(self, tenant_id: UUID, device_id: UUID) -> dict[str, Any] | None:
         row = await self._db.fetchrow(
             _SELECT + " WHERE d.tenant_id=$1 AND d.device_id=$2 AND d.deleted_at IS NULL",
             tenant_id,

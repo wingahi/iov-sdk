@@ -84,9 +84,7 @@ async def update_inbound_webhook(
     principal: Principal = Depends(require_permission("inbound_webhook:write")),
     container: Container = Depends(get_container),
 ) -> InboundWebhookOut:
-    row = await container.inbound_webhooks.set_status(
-        tenant_id, webhook_id, payload.status, actor=principal.subject
-    )
+    row = await container.inbound_webhooks.set_status(tenant_id, webhook_id, payload.status, actor=principal.subject)
     return inbound_webhook_out(row)
 
 
@@ -117,9 +115,7 @@ async def list_inbound_deliveries(
     rows, next_cursor = await container.inbound_webhooks.list_deliveries(
         tenant_id, webhook_id, cursor=cursor, limit=limit_param(limit)
     )
-    return InboundWebhookDeliveryListOut(
-        items=[inbound_delivery_out(row) for row in rows], next_cursor=next_cursor
-    )
+    return InboundWebhookDeliveryListOut(items=[inbound_delivery_out(row) for row in rows], next_cursor=next_cursor)
 
 
 @router.get(

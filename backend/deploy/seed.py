@@ -18,7 +18,8 @@ import ipaddress
 import json
 import sys
 import time
-from datetime import UTC, datetime, time as dtime, timedelta
+from datetime import UTC, datetime, timedelta
+from datetime import time as dtime
 from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -52,9 +53,7 @@ def log(message: str) -> None:
 
 async def run_pg_sql(conn: asyncpg.Connection, sql_text: str) -> None:
     for statement in sql_text.split(";"):
-        body = "\n".join(
-            line for line in statement.splitlines() if not line.strip().startswith("--")
-        ).strip()
+        body = "\n".join(line for line in statement.splitlines() if not line.strip().startswith("--")).strip()
         if body:
             await conn.execute(body)
 
@@ -90,8 +89,7 @@ def ensure_device_ca(settings: Settings) -> None:
     if not (settings.device_ca_cert_file and settings.device_ca_key_file):
         raise RuntimeError("设备 CA 未配置：需要 IOV_DEVICE_CA_CERT_FILE / IOV_DEVICE_CA_KEY_FILE")
     ca = ensure_ca_files(settings.device_ca_cert_file, settings.device_ca_key_file)
-    log(f"device CA ready subject={ca.certificate.subject.rfc4514_string()} "
-        f"fingerprint={ca.fingerprint_sha256}")
+    log(f"device CA ready subject={ca.certificate.subject.rfc4514_string()} fingerprint={ca.fingerprint_sha256}")
 
 
 async def ensure_clickhouse(settings: Settings) -> None:
@@ -100,9 +98,7 @@ async def ensure_clickhouse(settings: Settings) -> None:
         for version in ("002_clickhouse.sql", "011_clickhouse_event_dlq.sql"):
             text = (MIGRATIONS / version).read_text(encoding="utf-8")
             for statement in text.split(";"):
-                body = "\n".join(
-                    line for line in statement.splitlines() if not line.strip().startswith("--")
-                ).strip()
+                body = "\n".join(line for line in statement.splitlines() if not line.strip().startswith("--")).strip()
                 if body:
                     await client.command(body)
             log(f"applied ClickHouse migration {version}")
@@ -119,9 +115,7 @@ async def ensure_kafka(brokers: str) -> None:
             admin = AIOKafkaAdminClient(bootstrap_servers=brokers.split(","))
             await admin.start()
             try:
-                await admin.create_topics(
-                    [NewTopic(name, num_partitions=3, replication_factor=1) for name in topics]
-                )
+                await admin.create_topics([NewTopic(name, num_partitions=3, replication_factor=1) for name in topics])
                 log(f"created Kafka topics: {', '.join(topics)}")
             except Exception as exc:  # noqa: BLE001 - 已存在时忽略
                 if "already exists" not in str(exc).lower():
@@ -143,9 +137,7 @@ def ensure_buckets(settings: Settings) -> None:
         region_name=settings.s3_region,
         aws_access_key_id=settings.s3_access_key,
         aws_secret_access_key=settings.s3_secret_key,
-        config=boto3.session.Config(
-            signature_version="s3v4", s3={"addressing_style": "path"}
-        ),
+        config=boto3.session.Config(signature_version="s3v4", s3={"addressing_style": "path"}),
     )
     for attempt in range(1, 31):
         try:
@@ -266,7 +258,16 @@ async def seed_relational(db: Postgres, settings: Settings) -> None:
             ("dm:cam-4k", demo, uid("vendor:acme"), "4K 摄像机", "camera", "RTSP", ["video", "ptz"], "1.0.0"),
             ("dm:radar-77", demo, uid("vendor:bosch"), "77GHz 雷达", "radar", "MQTT", ["distance"], "2.1.0"),
             ("dm:gw-lte", demo, uid("vendor:hikvision"), "LTE 网关", "gateway", "MQTT", ["uplink"], "1.2.0"),
-            ("dm:th-sensor", demo, uid("vendor:acme"), "温湿度传感器", "sensor", "MQTT", ["temperature", "humidity"], "1.0.0"),
+            (
+                "dm:th-sensor",
+                demo,
+                uid("vendor:acme"),
+                "温湿度传感器",
+                "sensor",
+                "MQTT",
+                ["temperature", "humidity"],
+                "1.0.0",
+            ),
             ("dm:pilot-gw", pilot, uid("vendor:pilot"), "试点网关", "gateway", "MQTT", ["uplink"], "0.1.0"),
         ]
         for key, tenant_id, vendor_id, name, device_type, protocol, caps, version in device_models:
@@ -292,7 +293,10 @@ async def seed_relational(db: Postgres, settings: Settings) -> None:
         # ---------------- 站点 / 房间 / 资产 ----------------
         site_a = uid("site:hospital-a")
         site_b = uid("site:hospital-b")
-        for site_id, tenant_id, name, site_type in ((site_a, demo, "院区 A", "HOSPITAL"), (site_b, demo, "院区 B", "HOSPITAL")):
+        for site_id, tenant_id, name, site_type in (
+            (site_a, demo, "院区 A", "HOSPITAL"),
+            (site_b, demo, "院区 B", "HOSPITAL"),
+        ):
             await conn.execute(
                 """
                 INSERT INTO site (site_id, tenant_id, name, type)
@@ -421,7 +425,13 @@ async def seed_relational(db: Postgres, settings: Settings) -> None:
                         {"key": "motion.detected", "name": "移动侦测", "level": "warning", "dedupeWindowSec": 60},
                     ],
                     "services": [
-                        {"key": "ptz.move", "name": "云台控制", "timeoutMs": 5000, "idempotency": "required", "asyncReply": True},
+                        {
+                            "key": "ptz.move",
+                            "name": "云台控制",
+                            "timeoutMs": 5000,
+                            "idempotency": "required",
+                            "asyncReply": True,
+                        },
                     ],
                 },
             ),
@@ -433,13 +443,25 @@ async def seed_relational(db: Postgres, settings: Settings) -> None:
                     "properties": [
                         {"key": "temperature", "name": "温度", "type": "float", "unit": "C", "access": "r"},
                         {"key": "humidity", "name": "湿度", "type": "float", "unit": "%", "access": "r"},
-                        {"key": "mode", "name": "模式", "type": "enum", "enum": {"0": "normal", "1": "boost"}, "access": "rw"},
+                        {
+                            "key": "mode",
+                            "name": "模式",
+                            "type": "enum",
+                            "enum": {"0": "normal", "1": "boost"},
+                            "access": "rw",
+                        },
                     ],
                     "events": [
                         {"key": "overheat", "name": "温度过高", "level": "critical", "dedupeWindowSec": 300},
                     ],
                     "services": [
-                        {"key": "calibrate", "name": "校准", "timeoutMs": 10000, "idempotency": "optional", "asyncReply": True},
+                        {
+                            "key": "calibrate",
+                            "name": "校准",
+                            "timeoutMs": 10000,
+                            "idempotency": "optional",
+                            "asyncReply": True,
+                        },
                     ],
                 },
             ),
@@ -455,7 +477,13 @@ async def seed_relational(db: Postgres, settings: Settings) -> None:
                         {"key": "uplink.lost", "name": "上行中断", "level": "major", "dedupeWindowSec": 120},
                     ],
                     "services": [
-                        {"key": "reboot", "name": "重启", "timeoutMs": 15000, "idempotency": "required", "asyncReply": True},
+                        {
+                            "key": "reboot",
+                            "name": "重启",
+                            "timeoutMs": 15000,
+                            "idempotency": "required",
+                            "asyncReply": True,
+                        },
                     ],
                 },
             ),
@@ -561,20 +589,202 @@ async def seed_relational(db: Postgres, settings: Settings) -> None:
 
         # ---------------- 设备 ----------------
         devices = [
-            ("dev-cam-0001", demo, "dm:cam-4k", "mapping:camera", "driver:onvif", site_a, "room:a-101", "asset:cam-001", "ACTIVE", "cell-a", 3, "10.20.1.11"),
-            ("dev-cam-0002", demo, "dm:cam-4k", "mapping:camera", "driver:onvif", site_a, "room:a-101", None, "ACTIVE", "cell-a", 2, "10.20.1.12"),
-            ("dev-radar-0001", demo, "dm:radar-77", "mapping:gateway", "driver:mqtt", site_b, "room:b-301", "asset:radar-001", "ACTIVE", "cell-b", 5, "10.20.2.21"),
-            ("dev-th-0001", demo, "dm:th-sensor", "mapping:sensor", "driver:mqtt", site_a, "room:a-205", None, "ACTIVE", "cell-a", 7, "10.20.1.31"),
-            ("dev-th-0002", demo, "dm:th-sensor", "mapping:sensor", "driver:mqtt", site_a, "room:a-205", None, "DEGRADED", "cell-a", 2, "10.20.1.32"),
-            ("dev-gw-0001", demo, "dm:gw-lte", "mapping:gateway", "driver:mqtt", site_b, "room:b-301", None, "OFFLINE", "cell-b", 1, "10.20.2.41"),
-            ("dev-cam-0003", demo, "dm:cam-4k", "mapping:camera", "driver:onvif", site_b, None, None, "REGISTERED", "cell-b", 0, "10.20.2.13"),
-            ("dev-th-0003", demo, "dm:th-sensor", "mapping:sensor", "driver:mqtt", site_a, None, None, "ACTIVE", "cell-a", 4, "10.20.1.33"),
-            ("dev-cam-0004", demo, "dm:cam-4k", "mapping:camera", "driver:onvif", site_a, None, None, "MIGRATING", "cell-b", 6, "10.20.1.14"),
-            ("dev-th-0004", demo, "dm:th-sensor", "mapping:sensor", "driver:mqtt", site_b, None, None, "RETIRED", "cell-b", 9, "10.20.2.34"),
-            ("dev-radar-0002", demo, "dm:radar-77", "mapping:gateway", "driver:mqtt", site_b, None, None, "ACTIVE", "cell-b", 2, "10.20.2.22"),
-            ("dev-gw-0002", demo, "dm:gw-lte", "mapping:gateway", "driver:mqtt", site_a, None, None, "REGISTERED", "cell-a", 0, "10.20.1.42"),
-            ("pilot-dev-0001", pilot, "dm:pilot-gw", "mapping:pilot", "driver:pilot", None, None, None, "ACTIVE", "cell-a", 1, "10.30.0.11"),
-            ("pilot-dev-0002", pilot, "dm:pilot-gw", "mapping:pilot", "driver:pilot", None, None, None, "OFFLINE", "cell-a", 1, "10.30.0.12"),
+            (
+                "dev-cam-0001",
+                demo,
+                "dm:cam-4k",
+                "mapping:camera",
+                "driver:onvif",
+                site_a,
+                "room:a-101",
+                "asset:cam-001",
+                "ACTIVE",
+                "cell-a",
+                3,
+                "10.20.1.11",
+            ),
+            (
+                "dev-cam-0002",
+                demo,
+                "dm:cam-4k",
+                "mapping:camera",
+                "driver:onvif",
+                site_a,
+                "room:a-101",
+                None,
+                "ACTIVE",
+                "cell-a",
+                2,
+                "10.20.1.12",
+            ),
+            (
+                "dev-radar-0001",
+                demo,
+                "dm:radar-77",
+                "mapping:gateway",
+                "driver:mqtt",
+                site_b,
+                "room:b-301",
+                "asset:radar-001",
+                "ACTIVE",
+                "cell-b",
+                5,
+                "10.20.2.21",
+            ),
+            (
+                "dev-th-0001",
+                demo,
+                "dm:th-sensor",
+                "mapping:sensor",
+                "driver:mqtt",
+                site_a,
+                "room:a-205",
+                None,
+                "ACTIVE",
+                "cell-a",
+                7,
+                "10.20.1.31",
+            ),
+            (
+                "dev-th-0002",
+                demo,
+                "dm:th-sensor",
+                "mapping:sensor",
+                "driver:mqtt",
+                site_a,
+                "room:a-205",
+                None,
+                "DEGRADED",
+                "cell-a",
+                2,
+                "10.20.1.32",
+            ),
+            (
+                "dev-gw-0001",
+                demo,
+                "dm:gw-lte",
+                "mapping:gateway",
+                "driver:mqtt",
+                site_b,
+                "room:b-301",
+                None,
+                "OFFLINE",
+                "cell-b",
+                1,
+                "10.20.2.41",
+            ),
+            (
+                "dev-cam-0003",
+                demo,
+                "dm:cam-4k",
+                "mapping:camera",
+                "driver:onvif",
+                site_b,
+                None,
+                None,
+                "REGISTERED",
+                "cell-b",
+                0,
+                "10.20.2.13",
+            ),
+            (
+                "dev-th-0003",
+                demo,
+                "dm:th-sensor",
+                "mapping:sensor",
+                "driver:mqtt",
+                site_a,
+                None,
+                None,
+                "ACTIVE",
+                "cell-a",
+                4,
+                "10.20.1.33",
+            ),
+            (
+                "dev-cam-0004",
+                demo,
+                "dm:cam-4k",
+                "mapping:camera",
+                "driver:onvif",
+                site_a,
+                None,
+                None,
+                "MIGRATING",
+                "cell-b",
+                6,
+                "10.20.1.14",
+            ),
+            (
+                "dev-th-0004",
+                demo,
+                "dm:th-sensor",
+                "mapping:sensor",
+                "driver:mqtt",
+                site_b,
+                None,
+                None,
+                "RETIRED",
+                "cell-b",
+                9,
+                "10.20.2.34",
+            ),
+            (
+                "dev-radar-0002",
+                demo,
+                "dm:radar-77",
+                "mapping:gateway",
+                "driver:mqtt",
+                site_b,
+                None,
+                None,
+                "ACTIVE",
+                "cell-b",
+                2,
+                "10.20.2.22",
+            ),
+            (
+                "dev-gw-0002",
+                demo,
+                "dm:gw-lte",
+                "mapping:gateway",
+                "driver:mqtt",
+                site_a,
+                None,
+                None,
+                "REGISTERED",
+                "cell-a",
+                0,
+                "10.20.1.42",
+            ),
+            (
+                "pilot-dev-0001",
+                pilot,
+                "dm:pilot-gw",
+                "mapping:pilot",
+                "driver:pilot",
+                None,
+                None,
+                None,
+                "ACTIVE",
+                "cell-a",
+                1,
+                "10.30.0.11",
+            ),
+            (
+                "pilot-dev-0002",
+                pilot,
+                "dm:pilot-gw",
+                "mapping:pilot",
+                "driver:pilot",
+                None,
+                None,
+                None,
+                "OFFLINE",
+                "cell-a",
+                1,
+                "10.30.0.12",
+            ),
         ]
         now = datetime.now(UTC)
         for index, item in enumerate(devices, start=1):
@@ -766,7 +976,11 @@ async def seed_relational(db: Postgres, settings: Settings) -> None:
 
         # ---------------- 订阅 ----------------
         for index, (target_type, topic, url) in enumerate(
-            (("mqtt", "iov/std/demo", None), ("webhook", None, "https://example.com/iov/hook"), ("mqtt", "iov/alarm/demo", None)),
+            (
+                ("mqtt", "iov/std/demo", None),
+                ("webhook", None, "https://example.com/iov/hook"),
+                ("mqtt", "iov/alarm/demo", None),
+            ),
             start=1,
         ):
             await conn.execute(
@@ -862,9 +1076,7 @@ async def seed_audit(db: Postgres, settings: Settings) -> None:
             ],
         ),
     ):
-        existing = await db.fetchval(
-            "SELECT count(*) FROM audit_log WHERE tenant_id=$1", tenant_id
-        )
+        existing = await db.fetchval("SELECT count(*) FROM audit_log WHERE tenant_id=$1", tenant_id)
         if existing:
             continue
         for actor, action, target, critical in entries:
@@ -885,7 +1097,6 @@ async def seed_clickhouse(settings: Settings) -> None:
     client = ClickHouseClient(settings)
     try:
         demo = uid("tenant:demo")
-        pilot = uid("tenant:pilot")
         existing: dict[str, int] = {}
         for table in ("event", "alarm", "event_dlq"):
             rows = await client.query(f"SELECT count() AS c FROM iov.{table}")

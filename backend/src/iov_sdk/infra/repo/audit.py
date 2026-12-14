@@ -88,12 +88,8 @@ class AuditRepository:
         )
         async with self._db.transaction() as conn:
             # 首条记录不存在时 FOR UPDATE 无法加锁，使用租户级事务 advisory lock 串行化链。
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", str(tenant_id)
-            )
-            head = await conn.fetchrow(
-                "SELECT last_hash FROM audit_head WHERE tenant_id=$1 FOR UPDATE", tenant_id
-            )
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", str(tenant_id))
+            head = await conn.fetchrow("SELECT last_hash FROM audit_head WHERE tenant_id=$1 FOR UPDATE", tenant_id)
             prev_hash = head["last_hash"] if head else "0" * 64
             digest = self._digest(prev_hash, payload)
             row = await conn.fetchrow(
@@ -166,9 +162,7 @@ class AuditRepository:
 
     async def verify(self, tenant_id: UUID) -> dict[str, Any]:
         """从链头回溯校验；返回是否完整及首个异常 auditId。"""
-        rows = await self._db.fetch(
-            "SELECT * FROM audit_log WHERE tenant_id=$1 ORDER BY ts, audit_id", tenant_id
-        )
+        rows = await self._db.fetch("SELECT * FROM audit_log WHERE tenant_id=$1 ORDER BY ts, audit_id", tenant_id)
         prev_hash = "0" * 64
         for row in rows:
             payload = canonical_payload(

@@ -38,9 +38,8 @@ from iov_sdk.contracts.runtime import (
     InboundWebhookDeliveryOut,
     InboundWebhookOut,
 )
-from iov_sdk.modules.stream.inbound import inbound_endpoint
-
 from iov_sdk.modules.iam.credentials import credential_status
+from iov_sdk.modules.stream.inbound import inbound_endpoint
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -69,14 +68,10 @@ def credential_out(row: dict[str, Any]) -> CredentialOut:
 
 
 def credential_issue_out(row: dict[str, Any], secret_key: str) -> CredentialIssueOut:
-    return CredentialIssueOut(
-        **credential_out(row).model_dump(), secret_key=secret_key
-    )
+    return CredentialIssueOut(**credential_out(row).model_dump(), secret_key=secret_key)
 
 
-def credential_rotate_out(
-    row: dict[str, Any], previous: dict[str, Any], secret_key: str
-) -> CredentialRotateOut:
+def credential_rotate_out(row: dict[str, Any], previous: dict[str, Any], secret_key: str) -> CredentialRotateOut:
     return CredentialRotateOut(
         **credential_issue_out(row, secret_key).model_dump(),
         previous=credential_out(previous),
@@ -176,9 +171,7 @@ def certificate_out(row: dict[str, Any]) -> CertificateOut:
     )
 
 
-def certificate_issue_out(
-    row: dict[str, Any], *, chain_pem: str, private_key_pem: str | None
-) -> CertificateIssueOut:
+def certificate_issue_out(row: dict[str, Any], *, chain_pem: str, private_key_pem: str | None) -> CertificateIssueOut:
     base = certificate_out(row)
     return CertificateIssueOut(
         **base.model_dump(),
@@ -201,9 +194,7 @@ def certificate_rotate_out(
     )
 
 
-def config_delivery_out(
-    config: dict[str, Any], delivery: dict[str, Any]
-) -> ConfigDeliveryOut:
+def config_delivery_out(config: dict[str, Any], delivery: dict[str, Any]) -> ConfigDeliveryOut:
     return ConfigDeliveryOut(
         delivery_id=delivery["delivery_id"],
         target_type=delivery["target_type"],
@@ -362,7 +353,8 @@ def subscription_out(row: dict[str, Any]) -> SubscriptionOut:
     )
 
 
-def import_task_out(row: dict[str, Any]) -> ImportTaskOut:    return ImportTaskOut(
+def import_task_out(row: dict[str, Any]) -> ImportTaskOut:
+    return ImportTaskOut(
         task_id=row["task_id"],
         status=row["status"],
         total=int(row.get("total", 0)),

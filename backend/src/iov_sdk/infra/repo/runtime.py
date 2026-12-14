@@ -23,9 +23,7 @@ from iov_sdk.kernel import (
 )
 from iov_sdk.kernel.errors import AppError, ErrorCode
 
-TERMINAL_STATES = frozenset(
-    {"SUCCEEDED", "REJECTED", "FAILED", "EXPIRED", "TIMEOUT", "CANCELED"}
-)
+TERMINAL_STATES = frozenset({"SUCCEEDED", "REJECTED", "FAILED", "EXPIRED", "TIMEOUT", "CANCELED"})
 
 # 乱序回执合并优先级：终态 > RUNNING > ACKED > SENT > QUEUED
 _STATE_RANK = {
@@ -181,9 +179,7 @@ class CommandRepository:
                         "UPDATE command SET state='QUEUED', updated_at=now() WHERE command_id=$1",
                         command_id,
                     )
-                    queued = await conn.fetchrow(
-                        "SELECT * FROM command WHERE command_id=$1", command_id
-                    )
+                    queued = await conn.fetchrow("SELECT * FROM command WHERE command_id=$1", command_id)
         except asyncpg.UniqueViolationError as exc:
             if not idempotency_key:
                 raise
@@ -312,9 +308,7 @@ class CommandRepository:
         )
 
     async def list_attempts(self, command_id: UUID) -> list[dict[str, Any]]:
-        rows = await self._db.fetch(
-            "SELECT * FROM command_attempt WHERE command_id=$1 ORDER BY attempt", command_id
-        )
+        rows = await self._db.fetch("SELECT * FROM command_attempt WHERE command_id=$1 ORDER BY attempt", command_id)
         return [dict(row) for row in rows]
 
     async def transition(
@@ -405,9 +399,7 @@ class CommandRepository:
                     command_id,
                 )
             else:
-                advance = target in TERMINAL_STATES or incoming_rank >= _STATE_RANK.get(
-                    current, 0
-                )
+                advance = target in TERMINAL_STATES or incoming_rank >= _STATE_RANK.get(current, 0)
                 if advance:
                     updated = await conn.fetchrow(
                         """

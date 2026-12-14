@@ -60,9 +60,7 @@ class DeviceCertificateRepository:
         assert row is not None
         return dict(row)
 
-    async def get(
-        self, tenant_id: UUID, device_id: UUID, cert_id: UUID
-    ) -> dict[str, Any] | None:
+    async def get(self, tenant_id: UUID, device_id: UUID, cert_id: UUID) -> dict[str, Any] | None:
         row = await self._db.fetchrow(
             """
             SELECT * FROM device_certificate
@@ -74,9 +72,7 @@ class DeviceCertificateRepository:
         )
         return dict(row) if row else None
 
-    async def get_active_for_device(
-        self, tenant_id: UUID, device_id: UUID
-    ) -> dict[str, Any] | None:
+    async def get_active_for_device(self, tenant_id: UUID, device_id: UUID) -> dict[str, Any] | None:
         row = await self._db.fetchrow(
             """
             SELECT * FROM device_certificate
@@ -137,9 +133,7 @@ class DeviceCertificateRepository:
             return items, None
         page = items[:size]
         last = page[-1]
-        return page, encode_cursor(
-            {"issuedAt": cursor_time(last["issued_at"]), "id": str(last["cert_id"])}
-        )
+        return page, encode_cursor({"issuedAt": cursor_time(last["issued_at"]), "id": str(last["cert_id"])})
 
     async def mark_rotating(
         self, tenant_id: UUID, cert_id: UUID, *, retained_until: datetime, replaced_by: UUID
@@ -158,9 +152,7 @@ class DeviceCertificateRepository:
         )
         return dict(row) if row else None
 
-    async def revoke(
-        self, tenant_id: UUID, cert_id: UUID, *, reason: str
-    ) -> dict[str, Any] | None:
+    async def revoke(self, tenant_id: UUID, cert_id: UUID, *, reason: str) -> dict[str, Any] | None:
         row = await self._db.fetchrow(
             """
             UPDATE device_certificate
@@ -219,9 +211,7 @@ class DeviceCertificateRepository:
             rotated,
         )
 
-    async def mark_identity_revoked(
-        self, tenant_id: UUID, device_id: UUID, *, fingerprint_sha256: str
-    ) -> None:
+    async def mark_identity_revoked(self, tenant_id: UUID, device_id: UUID, *, fingerprint_sha256: str) -> None:
         await self._db.execute(
             """
             UPDATE device_identity

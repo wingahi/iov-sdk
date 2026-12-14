@@ -88,9 +88,7 @@ async def query_audit_logs(
         last = rows[-1]
         from iov_sdk.kernel import cursor_time, encode_cursor
 
-        next_cursor = encode_cursor(
-            {"ts": cursor_time(last["ts"]), "id": str(last["audit_id"])}
-        )
+        next_cursor = encode_cursor({"ts": cursor_time(last["ts"]), "id": str(last["audit_id"])})
     return Page[AuditOut](items=items, next_cursor=next_cursor)
 
 
@@ -118,12 +116,8 @@ async def list_exports(
     _: Principal = Depends(require_permission("export:read")),
     container: Container = Depends(get_container),
 ) -> Page[ExportTaskOut]:
-    rows, next_cursor = await container.exports.list_for_tenant(
-        tenant_id, cursor, limit_param(limit)
-    )
-    return Page[ExportTaskOut](
-        items=[to_model(ExportTaskOut, row) for row in rows], next_cursor=next_cursor
-    )
+    rows, next_cursor = await container.exports.list_for_tenant(tenant_id, cursor, limit_param(limit))
+    return Page[ExportTaskOut](items=[to_model(ExportTaskOut, row) for row in rows], next_cursor=next_cursor)
 
 
 @router.get("/exports/{task_id}", response_model=ExportTaskOut)

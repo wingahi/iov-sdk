@@ -83,21 +83,19 @@ def broker_from_target(target: dict[str, Any], settings: Settings) -> MqttBroker
 
     client_id = str(broker.get("clientId") or broker.get("client_id") or "").strip()
     if not client_id:
-        digest = hashlib.sha256(f"{host}:{port}:{username}".encode("utf-8")).hexdigest()[:10]
+        digest = hashlib.sha256(f"{host}:{port}:{username}".encode()).hexdigest()[:10]
         cell = settings.cell_id or "cell"
         client_id = f"{settings.northbound_mqtt_client_id}-{cell}-{digest}"
 
     tls = broker.get("tls") or {}
     ca_file = str(tls.get("caCertFile") or tls.get("ca_cert_file") or settings.northbound_mqtt_tls_ca_file)
-    cert_file = str(
-        tls.get("clientCertFile") or tls.get("client_cert_file") or settings.northbound_mqtt_tls_cert_file
-    )
-    key_file = str(
-        tls.get("clientKeyFile") or tls.get("client_key_file") or settings.northbound_mqtt_tls_key_file
-    )
+    cert_file = str(tls.get("clientCertFile") or tls.get("client_cert_file") or settings.northbound_mqtt_tls_cert_file)
+    key_file = str(tls.get("clientKeyFile") or tls.get("client_key_file") or settings.northbound_mqtt_tls_key_file)
     if bool(cert_file) != bool(key_file):
         raise ValueError("MQTT TLS 客户端证书与私钥必须同时配置")
-    insecure = bool(tls.get("insecureSkipVerify", tls.get("insecure_skip_verify", settings.northbound_mqtt_tls_insecure)))
+    insecure = bool(
+        tls.get("insecureSkipVerify", tls.get("insecure_skip_verify", settings.northbound_mqtt_tls_insecure))
+    )
 
     return MqttBrokerConfig(
         host=host,
@@ -147,9 +145,7 @@ class _BrokerConnection:
         self._client = client
         self._started = False
 
-    def _on_connect(
-        self, client: Any, userdata: Any, flags: Any, reason_code: Any, properties: Any = None
-    ) -> None:
+    def _on_connect(self, client: Any, userdata: Any, flags: Any, reason_code: Any, properties: Any = None) -> None:
         if getattr(reason_code, "is_failure", True):
             self._last_error = f"MQTT connect refused: {reason_code}"
             self._connected.clear()
@@ -168,9 +164,7 @@ class _BrokerConnection:
     def start(self) -> None:
         if self._started:
             return
-        self._client.connect_async(
-            self._config.host, self._config.port, keepalive=self._config.keepalive_s
-        )
+        self._client.connect_async(self._config.host, self._config.port, keepalive=self._config.keepalive_s)
         self._client.loop_start()
         self._started = True
 

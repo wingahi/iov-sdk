@@ -346,8 +346,10 @@ class Settings(BaseSettings):
         missing = [name for name, value in required.items() if not value]
         if not (self.jwt_jwks_url or self.jwt_public_key_pem or self.jwt_hs256_secret):
             missing.append("jwt_jwks_url|jwt_public_key_pem|jwt_hs256_secret")
-        if not ((self.device_ca_cert_pem or self.device_ca_cert_file) and
-                (self.device_ca_key_pem or self.device_ca_key_file)):
+        if not (
+            (self.device_ca_cert_pem or self.device_ca_cert_file)
+            and (self.device_ca_key_pem or self.device_ca_key_file)
+        ):
             missing.append("device_ca_cert_pem|device_ca_cert_file")
             missing.append("device_ca_key_pem|device_ca_key_file")
         if not self.cell_id:
@@ -364,9 +366,7 @@ class Settings(BaseSettings):
     def validate_for_runtime(self) -> None:
         missing = self.missing()
         if missing and self.strict_startup:
-            raise RuntimeError(
-                "IOV-SDK 配置缺失，拒绝启动（无静默降级）：" + ", ".join(missing)
-            )
+            raise RuntimeError("IOV-SDK 配置缺失，拒绝启动（无静默降级）：" + ", ".join(missing))
 
 
 @lru_cache(maxsize=1)

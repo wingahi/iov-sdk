@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 
 @dataclass
@@ -55,9 +56,7 @@ class DeviceDriver(ABC):
     async def write(self, device_id: str, service: str, params: dict) -> CommandResult: ...
 
     @abstractmethod
-    async def subscribe(
-        self, device_id: str, handler: Callable[[dict], Awaitable[None]]
-    ) -> None: ...
+    async def subscribe(self, device_id: str, handler: Callable[[dict], Awaitable[None]]) -> None: ...
 
     @abstractmethod
     async def health(self, device_id: str) -> dict: ...
@@ -67,6 +66,7 @@ class DeviceDriver(ABC):
 
     async def on_config(self, config: dict) -> None:
         """可选：配置热更新；校验失败应拒绝并保留旧配置。"""
+        return None
 
 
 _REQUIRED_METHODS = (

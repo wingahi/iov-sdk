@@ -148,9 +148,7 @@ class CommandService:
     ) -> tuple[list[dict[str, Any]], str | None]:
         return await self._repo.list_for_device(tenant_id, device_id, cursor, limit)
 
-    async def cancel(
-        self, tenant_id: UUID, device_id: UUID, command_id: UUID, *, actor: str
-    ) -> dict[str, Any]:
+    async def cancel(self, tenant_id: UUID, device_id: UUID, command_id: UUID, *, actor: str) -> dict[str, Any]:
         existing = await self.get(tenant_id, command_id)
         if existing["device_id"] != device_id:
             raise AppError(ErrorCode.DEV_NOT_FOUND, "指令不属于该设备")
@@ -198,9 +196,7 @@ class CommandService:
             existing = await self._repo.get(tenant_id, command_id)
         else:
             assert idempotency_key is not None
-            existing = await self._repo.get_by_idempotency_key(
-                tenant_id, device_id, idempotency_key
-            )
+            existing = await self._repo.get_by_idempotency_key(tenant_id, device_id, idempotency_key)
         if existing is None:
             raise AppError(
                 ErrorCode.DEV_NOT_FOUND,
@@ -247,9 +243,7 @@ class CommandService:
                 )
 
         rank = 5 if is_terminal(target) else REPLY_RANK.get(target, 0)
-        reply_key = reply_dedupe_key(
-            existing["command_id"], reply_state, device_ts, error, reply_id
-        )
+        reply_key = reply_dedupe_key(existing["command_id"], reply_state, device_ts, error, reply_id)
         row, late, duplicate, received_at = await self._repo.reply(
             tenant_id,
             existing["command_id"],
@@ -330,9 +324,7 @@ class CommandService:
             existing = await self._repo.get(item["tenant_id"], command_id)
             if existing is not None and is_terminal(existing["state"]):
                 # 已取消/终态的指令不再投递，避免设备收到作废指令。
-                await self._repo.mark_outbox(
-                    command_id, status="SENT", error=None, retry_delay_s=0
-                )
+                await self._repo.mark_outbox(command_id, status="SENT", error=None, retry_delay_s=0)
                 continue
             try:
                 await self._producer.publish(

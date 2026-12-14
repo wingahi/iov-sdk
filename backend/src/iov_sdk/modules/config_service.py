@@ -46,9 +46,7 @@ class ConfigService:
         key = self._settings.config_signing_key.encode("utf-8")
         return hmac.new(key, raw, hashlib.sha256).hexdigest()
 
-    async def publish(
-        self, tenant_id: UUID, payload: dict[str, Any], *, actor: str
-    ) -> dict[str, Any]:
+    async def publish(self, tenant_id: UUID, payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
         parse_semver(payload["version"])
         scope = payload["scope"]
         percent = int(scope.get("percent", 100))
@@ -84,9 +82,7 @@ class ConfigService:
             raise AppError(ErrorCode.INVALID_ARGUMENT, "配置版本不存在", details={"versionId": str(version_id)})
         return row
 
-    async def rollback(
-        self, tenant_id: UUID, version_id: UUID, *, actor: str
-    ) -> dict[str, Any]:
+    async def rollback(self, tenant_id: UUID, version_id: UUID, *, actor: str) -> dict[str, Any]:
         current = await self.get(tenant_id, version_id)
         previous = await self._repo.previous_active(tenant_id, current["version"], current["revision"])
         if previous is None:
@@ -150,9 +146,7 @@ class ConfigService:
         device_id: UUID | str,
     ) -> dict[str, Any] | None:
         """按目标范围选择期望配置，并记录一次下发（拉取式）。"""
-        desired = await self.desired_for(
-            tenant_id, cell_id=cell_id, site_id=site_id, device_id=device_id
-        )
+        desired = await self.desired_for(tenant_id, cell_id=cell_id, site_id=site_id, device_id=device_id)
         if desired is None:
             return None
         delivery = await self._delivery_repo.record(
@@ -189,4 +183,3 @@ def _scope_value(scope: dict[str, Any], camel: str, snake: str) -> Any:
     if camel in scope:
         return scope.get(camel)
     return scope.get(snake)
-

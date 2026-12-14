@@ -11,9 +11,10 @@ import asyncio
 import logging
 import random
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from enum import Enum
-from typing import Any, Awaitable, Callable
+from enum import StrEnum
+from typing import Any
 
 from iov_sdk.kernel.errors import AppError, ErrorCode
 from iov_sdk.modules.sandbox.backend import ContainerBackend, RuntimeStatus, SandboxSpec
@@ -22,7 +23,7 @@ from iov_sdk.modules.sandbox.ipc import DriverHello, DriverIpcServer
 logger = logging.getLogger("iov.driver.supervisor")
 
 
-class DriverInstanceState(str, Enum):
+class DriverInstanceState(StrEnum):
     STARTING = "STARTING"
     RUNNING = "RUNNING"
     DEGRADED = "DEGRADED"
@@ -32,7 +33,7 @@ class DriverInstanceState(str, Enum):
     FAILED = "FAILED"
 
 
-class CircuitState(str, Enum):
+class CircuitState(StrEnum):
     CLOSED = "CLOSED"
     HALF_OPEN = "HALF_OPEN"
     OPEN = "OPEN"
@@ -60,10 +61,7 @@ class DriverCircuit:
     def record_failure(self) -> CircuitState:
         self.consecutive_failures += 1
         self.healthy_since = None
-        if (
-            self.state is CircuitState.HALF_OPEN
-            or self.consecutive_failures >= self.threshold
-        ):
+        if self.state is CircuitState.HALF_OPEN or self.consecutive_failures >= self.threshold:
             self.state = CircuitState.OPEN
             self.opened_at = time.monotonic()
         return self.state
@@ -211,22 +209,16 @@ class SandboxSupervisor:
         self.circuit.force_closed()
         self._restart_event.set()
         if self._monitor_task is None:
-            self._monitor_task = asyncio.create_task(
-                self._monitor(), name=f"driver-monitor-{self.spec.instance_id}"
-            )
+            self._monitor_task = asyncio.create_task(self._monitor(), name=f"driver-monitor-{self.spec.instance_id}")
 
-    async def invoke(
-        self, method: str, params: dict[str, Any] | None = None, *, timeout_s: float | None = None
-    ) -> Any:
+    async def invoke(self, method: str, params: dict[str, Any] | None = None, *, timeout_s: float | None = None) -> Any:
         if self.ipc is None or self.state is not DriverInstanceState.RUNNING:
             raise AppError(
                 ErrorCode.DRV_LOAD_FAILED,
                 "驱动实例未运行",
                 details={"instanceId": self.spec.instance_id, "state": self.state.value},
             )
-        return await self.ipc.call(
-            method, params, timeout_s=timeout_s or self.config.health_timeout_s
-        )
+        return await self.ipc.call(method, params, timeout_s=timeout_s or self.config.health_timeout_s)
 
     # ---------------------------------------------------------------- monitor
     async def _monitor(self) -> None:
@@ -243,9 +235,7 @@ class SandboxSupervisor:
                 self.restart_count += 1
                 self.last_error = reason
                 self.circuit.record_failure()
-                await self._record_health(
-                    {"state": "CRASHED", "reason": reason, "exitCode": self._last_exit_code}
-                )
+                await self._record_health({"state": "CRASHED", "reason": reason, "exitCode": self._last_exit_code})
                 await self._notify_open_if_needed()
             await self._cleanup_container()
             await self._set_state(DriverInstanceState.RESTARTING, reason)
@@ -261,9 +251,7 @@ class SandboxSupervisor:
             while not self._stop_event.is_set():
                 if self._restart_event.is_set():
                     return "manual-restart"
-                done, _ = await asyncio.wait(
-                    {exit_task}, timeout=self.config.exit_poll_s
-                )
+                done, _ = await asyncio.wait({exit_task}, timeout=self.config.exit_poll_s)
                 if exit_task in done:
                     code = exit_task.result()
                     self._last_exit_code = code
@@ -320,9 +308,7 @@ class SandboxSupervisor:
                 self.last_error = str(exc)
                 self.circuit.record_failure()
                 await self._cleanup_container()
-                await self._record_health(
-                    {"state": "FAILED", "reason": str(exc), "restarts": self.restart_count}
-                )
+                await self._record_health({"state": "FAILED", "reason": str(exc), "restarts": self.restart_count})
                 await self._notify_open_if_needed()
                 await self._set_state(
                     DriverInstanceState.OPEN
@@ -384,9 +370,7 @@ class SandboxSupervisor:
     async def _record_health(self, health: dict[str, Any]) -> None:
         metrics = dict(health)
         try:
-            runtime_stats = (
-                await self.backend.stats(self.container_id) if self.container_id else {}
-            )
+            runtime_stats = await self.backend.stats(self.container_id) if self.container_id else {}
         except Exception:  # noqa: BLE001 - 指标采集失败不阻断健康
             runtime_stats = {}
         merged = {**runtime_stats, **metrics}

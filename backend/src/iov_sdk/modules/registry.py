@@ -6,7 +6,8 @@ device-registry 不写生命周期状态；创建时落 ``REGISTERED``，后续�
 
 from __future__ import annotations
 
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import Any
 from uuid import UUID
 
 import asyncpg
@@ -44,9 +45,7 @@ class RegistryService:
         self._quota_check = quota_check
 
     # --------------------------------------------------------------- vendor
-    async def create_vendor(
-        self, tenant_id: UUID, payload: dict[str, Any], *, actor: str
-    ) -> dict[str, Any]:
+    async def create_vendor(self, tenant_id: UUID, payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
         row = await self._repo.create_vendor(tenant_id, payload)
         await self._audit.append(
             tenant_id,
@@ -71,9 +70,7 @@ class RegistryService:
         return row
 
     # --------------------------------------------------------- device_model
-    async def create_device_model(
-        self, tenant_id: UUID, payload: dict[str, Any], *, actor: str
-    ) -> dict[str, Any]:
+    async def create_device_model(self, tenant_id: UUID, payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
         vendor = await self._repo.get_vendor(tenant_id, payload["vendor_id"])
         if vendor is None:
             raise AppError(
@@ -194,9 +191,7 @@ class RegistryService:
                     "currentEpoch": int(current["epoch"]),
                 },
             )
-        row = await self._repo.update_device(
-            tenant_id, device_id, fields, expected_epoch=expected_epoch
-        )
+        row = await self._repo.update_device(tenant_id, device_id, fields, expected_epoch=expected_epoch)
         if row is None:
             raise AppError(ErrorCode.DEV_NOT_FOUND, details={"deviceId": str(device_id)})
         await self._audit.append(
@@ -303,9 +298,7 @@ class RegistryService:
                     new_device_id,
                 )
             assert row is not None
-            await self._lifecycle.retire(
-                tenant_id, device_id, reason=payload.get("reason") or "replaced", actor=actor
-            )
+            await self._lifecycle.retire(tenant_id, device_id, reason=payload.get("reason") or "replaced", actor=actor)
         except AppError:
             raise
         await self._audit.append(
@@ -322,9 +315,7 @@ class RegistryService:
         return {"old": old, "new": new_device}
 
     # ---------------------------------------------------------- import task
-    async def import_devices(
-        self, tenant_id: UUID, rows: list[dict[str, Any]], *, actor: str
-    ) -> dict[str, Any]:
+    async def import_devices(self, tenant_id: UUID, rows: list[dict[str, Any]], *, actor: str) -> dict[str, Any]:
         task_id = await self._repo.create_import_task(tenant_id)
         accepted = 0
         failures: list[dict[str, Any]] = []

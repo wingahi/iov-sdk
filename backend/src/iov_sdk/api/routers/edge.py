@@ -51,9 +51,7 @@ async def list_edge_agents(
     container: Container = Depends(get_container),
 ) -> Page[EdgeAgentOut]:
     rows, next_cursor = await container.edge.list(tenant_id, cursor, limit_param(limit))
-    return Page[EdgeAgentOut](
-        items=[to_model(EdgeAgentOut, row) for row in rows], next_cursor=next_cursor
-    )
+    return Page[EdgeAgentOut](items=[to_model(EdgeAgentOut, row) for row in rows], next_cursor=next_cursor)
 
 
 @router.get("/edges/{edge_id}", response_model=EdgeAgentOut)

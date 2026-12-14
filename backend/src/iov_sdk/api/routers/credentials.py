@@ -83,12 +83,8 @@ async def list_credentials(
     _: Principal = Depends(require_permission("credential:read")),
     container: Container = Depends(get_container),
 ) -> Page[CredentialOut]:
-    rows, next_cursor = await container.credentials.list_credentials(
-        tenant_id, cursor, limit_param(limit)
-    )
-    return Page[CredentialOut](
-        items=[credential_out(row) for row in rows], next_cursor=next_cursor
-    )
+    rows, next_cursor = await container.credentials.list_credentials(tenant_id, cursor, limit_param(limit))
+    return Page[CredentialOut](items=[credential_out(row) for row in rows], next_cursor=next_cursor)
 
 
 @router.get("/credentials/{access_key}", response_model=CredentialOut)
@@ -109,9 +105,7 @@ async def disable_credential(
     principal: Principal = Depends(require_permission("credential:write")),
     container: Container = Depends(get_container),
 ) -> CredentialOut:
-    row = await container.credentials.set_enabled(
-        tenant_id, access_key, enabled=False, actor=principal.subject
-    )
+    row = await container.credentials.set_enabled(tenant_id, access_key, enabled=False, actor=principal.subject)
     return credential_out(row)
 
 
@@ -122,9 +116,7 @@ async def enable_credential(
     principal: Principal = Depends(require_permission("credential:write")),
     container: Container = Depends(get_container),
 ) -> CredentialOut:
-    row = await container.credentials.set_enabled(
-        tenant_id, access_key, enabled=True, actor=principal.subject
-    )
+    row = await container.credentials.set_enabled(tenant_id, access_key, enabled=True, actor=principal.subject)
     return credential_out(row)
 
 
@@ -147,9 +139,7 @@ async def rotate_credential(
         description=payload.description,
         expires_in_days=payload.expires_in_days,
     )
-    return credential_rotate_out(
-        issued["credential"], previous, issued["secretKey"]
-    )
+    return credential_rotate_out(issued["credential"], previous, issued["secretKey"])
 
 
 @router.post("/credentials/{access_key}/revoke", response_model=CredentialOut)
@@ -159,7 +149,5 @@ async def revoke_credential(
     principal: Principal = Depends(require_permission("credential:write")),
     container: Container = Depends(get_container),
 ) -> CredentialOut:
-    row = await container.credentials.revoke(
-        tenant_id, access_key, actor=principal.subject
-    )
+    row = await container.credentials.revoke(tenant_id, access_key, actor=principal.subject)
     return credential_out(row)

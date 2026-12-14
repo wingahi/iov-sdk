@@ -13,7 +13,7 @@ from iov_sdk.modules.iam.certificates import (
 )
 from iov_sdk.modules.iam.credentials import CredentialService, credential_status
 from iov_sdk.modules.iam.device_access import DeviceAccessService, DevicePrincipal
-from iov_sdk.modules.iam.rbac import RBAC, ALL_PERMISSIONS, ROLE_PERMISSIONS, require_permission
+from iov_sdk.modules.iam.rbac import ALL_PERMISSIONS, RBAC, ROLE_PERMISSIONS, require_permission
 from iov_sdk.modules.iam.tokens import TokenVerifier
 
 __all__ = [

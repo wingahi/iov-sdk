@@ -6,7 +6,6 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from iov_sdk.kernel.errors import AppError, ErrorCode
 from iov_sdk.modules.gateway.base import (
     DownlinkCommand,
     GatewayConfig,
@@ -33,7 +32,9 @@ class HttpGateway(ProtocolGateway):
 
     protocol = Protocol.HTTP
 
-    def __init__(self, config: GatewayConfig, mapper: Any, on_uplink: Any, logger: logging.Logger | None = None) -> None:
+    def __init__(
+        self, config: GatewayConfig, mapper: Any, on_uplink: Any, logger: logging.Logger | None = None
+    ) -> None:
         super().__init__(config, mapper, on_uplink, logger)
 
     async def decode_uplink(self, frame: Any) -> UplinkMessage:

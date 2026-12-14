@@ -20,9 +20,7 @@ class CredentialCreate(ApiModel):
     actor: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=200)
     expires_in_days: int | None = Field(default=None, ge=1)
-    roles: list[str] = Field(
-        default_factory=lambda: ["business_dev"], min_length=1, max_length=20
-    )
+    roles: list[str] = Field(default_factory=lambda: ["business_dev"], min_length=1, max_length=20)
     scopes: list[str] = Field(default_factory=list, max_length=50)
 
 

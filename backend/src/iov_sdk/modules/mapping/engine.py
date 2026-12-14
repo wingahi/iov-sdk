@@ -86,48 +86,67 @@ def _apply_rule(
     try:
         value = resolve_path(raw, rule.path)
     except KeyError:
-        return None, MappingError("MAP_RULE_MISSING", f"源字段缺失: {rule.source}", rule.source, rule.target), None, None
+        return (
+            None,
+            MappingError("MAP_RULE_MISSING", f"源字段缺失: {rule.source}", rule.source, rule.target),
+            None,
+            None,
+        )
     if rule.expression is not None:
         try:
             value = evaluate_expression(rule.expression, value, raw if isinstance(raw, dict) else {})
         except (ZeroDivisionError, TypeError, ValueError):
-            return None, MappingError(
-                "MAP_TYPE_MISMATCH", "transform 求值失败", rule.source, rule.target, value
-            ), None, None
+            return (
+                None,
+                MappingError("MAP_TYPE_MISMATCH", "transform 求值失败", rule.source, rule.target, value),
+                None,
+                None,
+            )
     if rule.enum:
         mapped = rule.enum.get(str(value))
         if mapped is None:
-            return None, MappingError(
-                "MAP_ENUM_UNKNOWN", f"未知枚举值: {value}", rule.source, rule.target, value
-            ), {
-                "kind": "enum",
-                "sourcePath": rule.source,
-                "target": rule.target,
-                "rawValue": str(value),
-            }, None
+            return (
+                None,
+                MappingError("MAP_ENUM_UNKNOWN", f"未知枚举值: {value}", rule.source, rule.target, value),
+                {
+                    "kind": "enum",
+                    "sourcePath": rule.source,
+                    "target": rule.target,
+                    "rawValue": str(value),
+                },
+                None,
+            )
         value = mapped
     if rule.dictionary is not None:
         mapped = rule.dictionary.get(str(value))
         if mapped is None:
-            return None, MappingError(
-                "MAP_ENUM_UNKNOWN", f"字典未收录编码: {value}", rule.source, rule.target, value
-            ), {
-                "kind": "lookup",
-                "sourcePath": rule.source,
-                "target": rule.target,
-                "rawValue": str(value),
-                "lookup": rule.lookup,
-            }, None
+            return (
+                None,
+                MappingError("MAP_ENUM_UNKNOWN", f"字典未收录编码: {value}", rule.source, rule.target, value),
+                {
+                    "kind": "lookup",
+                    "sourcePath": rule.source,
+                    "target": rule.target,
+                    "rawValue": str(value),
+                    "lookup": rule.lookup,
+                },
+                None,
+            )
         value = mapped
     coerced, err = _coerce(value, _property_spec(model_spec, rule.target))
     if err is not None:
-        return None, MappingError(
-            "MAP_TYPE_MISMATCH" if err != "enum_unknown" else "MAP_ENUM_UNKNOWN",
-            f"字段校验失败: {err}",
-            rule.source,
-            rule.target,
-            value,
-        ), None, None
+        return (
+            None,
+            MappingError(
+                "MAP_TYPE_MISMATCH" if err != "enum_unknown" else "MAP_ENUM_UNKNOWN",
+                f"字段校验失败: {err}",
+                rule.source,
+                rule.target,
+                value,
+            ),
+            None,
+            None,
+        )
     return coerced, None, None, rule.unit
 
 

@@ -74,9 +74,7 @@ class TenantConsumptionPolicyService:
             }
         return row
 
-    async def set_mode(
-        self, tenant_id: UUID, *, mode: str, actor: str
-    ) -> dict[str, Any]:
+    async def set_mode(self, tenant_id: UUID, *, mode: str, actor: str) -> dict[str, Any]:
         if mode not in POLICY_MODES:
             raise ValueError(f"未知消费模式: {mode}")
         row = await self._repo.upsert(tenant_id, mode=mode, actor=actor)
@@ -148,9 +146,7 @@ class ConsumerMonitor:
         self.ready = False
         self.lag = 0
         self.rate = 0.0
-        METRICS.update_raw_consumer(
-            running=False, ready=False, lag=0, rate=0.0, error_ratio=self.error_rate()
-        )
+        METRICS.update_raw_consumer(running=False, ready=False, lag=0, rate=0.0, error_ratio=self.error_rate())
 
     def tick_rate(self) -> None:
         now = time.monotonic()
@@ -235,9 +231,7 @@ class RawConsumerController:
 
     async def stop(self, *, actor: str = "system", persist: bool = True) -> bool:
         async with self._lock:
-            was_enabled = self._enabled or (
-                self._task is not None and not self._task.done()
-            )
+            was_enabled = self._enabled or (self._task is not None and not self._task.done())
             self._enabled = False
             if self._stop_event is not None:
                 self._stop_event.set()
@@ -245,7 +239,7 @@ class RawConsumerController:
         if task is not None:
             try:
                 await asyncio.wait_for(task, timeout=15)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
+            except (TimeoutError, asyncio.CancelledError):
                 task.cancel()
                 try:
                     await task
@@ -270,9 +264,7 @@ class RawConsumerController:
             self._enabled = True
             self._started_at = utcnow()
             self._monitor.reset_runtime()
-            self._task = asyncio.create_task(
-                self._supervise(self._stop_event), name="normalizer"
-            )
+            self._task = asyncio.create_task(self._supervise(self._stop_event), name="normalizer")
             logger.info("原始报文消费者已启动")
             return True
 
@@ -292,7 +284,7 @@ class RawConsumerController:
                 try:
                     await asyncio.wait_for(stop_event.wait(), timeout=backoff)
                     return
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     pass
                 backoff = min(backoff * 2, max_backoff)
 
@@ -310,9 +302,7 @@ class RawConsumerController:
 
     # ---------------------------------------------------------------- status
     def status(self) -> dict[str, Any]:
-        running = bool(
-            self._enabled and self._task is not None and not self._task.done()
-        )
+        running = bool(self._enabled and self._task is not None and not self._task.done())
         snapshot = self._monitor.snapshot()
         METRICS.update_raw_consumer(
             running=running,

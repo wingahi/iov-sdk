@@ -16,7 +16,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Any, AsyncIterator
+from collections.abc import AsyncIterator
+from typing import Any
 from uuid import UUID
 
 import grpc
@@ -143,9 +144,7 @@ class NorthboundGrpcServer:
         RBAC.require(principal, "stream:read")
         return principal
 
-    async def _ping(
-        self, request: dict[str, Any], context: grpc.aio.ServicerContext
-    ) -> dict[str, Any]:
+    async def _ping(self, request: dict[str, Any], context: grpc.aio.ServicerContext) -> dict[str, Any]:
         request_id = request.get("requestId") or uuid7()
         request_id_ctx.set(str(request_id))
         try:
@@ -169,9 +168,7 @@ class NorthboundGrpcServer:
         try:
             principal = await self._authenticate(context)
             filter_ = validate_filter(payload.get("filter") or {})
-            subscriber = await self._hub.open_subscription(
-                UUID(principal.tenant_id), filter_
-            )
+            subscriber = await self._hub.open_subscription(UUID(principal.tenant_id), filter_)
         except AppError as exc:
             await self._abort(context, exc)
 
@@ -190,7 +187,7 @@ class NorthboundGrpcServer:
             while True:
                 try:
                     item = await asyncio.wait_for(subscriber.queue.get(), timeout=heartbeat_s)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     yield {"type": "heartbeat", "ts": iso(utcnow())}
                     continue
                 if subscriber.overflow:
@@ -209,9 +206,7 @@ class NorthboundGrpcServer:
         finally:
             self._hub.close_subscription(subscriber)
 
-    async def _abort(
-        self, context: grpc.aio.ServicerContext, exc: AppError
-    ) -> None:
+    async def _abort(self, context: grpc.aio.ServicerContext, exc: AppError) -> None:
         context.set_trailing_metadata((("x-error-code", exc.code),))
         await context.abort(
             _STATUS_MAP.get(exc.http_status, grpc.StatusCode.INTERNAL),

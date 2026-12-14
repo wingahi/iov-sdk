@@ -141,9 +141,7 @@ class GatewayService:
                 logger.warning("网关恢复失败 gateway=%s: %s", row["gateway_id"], exc)
 
     # ---------------------------------------------------------------- instances
-    async def create(
-        self, tenant_id: UUID, payload: dict[str, Any], *, actor: str
-    ) -> dict[str, Any]:
+    async def create(self, tenant_id: UUID, payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
         protocol = parse_protocol(payload.get("protocol", ""))
         name = str(payload.get("name") or "").strip()
         if not name:
@@ -189,13 +187,9 @@ class GatewayService:
         status: str | None = None,
     ) -> tuple[list[dict[str, Any]], str | None]:
         protocol_value = parse_protocol(protocol).value if protocol else None
-        return await self._repo.list_instances(
-            tenant_id, cursor, limit, protocol=protocol_value, status=status
-        )
+        return await self._repo.list_instances(tenant_id, cursor, limit, protocol=protocol_value, status=status)
 
-    async def update(
-        self, tenant_id: UUID, gateway_id: UUID, payload: dict[str, Any], *, actor: str
-    ) -> dict[str, Any]:
+    async def update(self, tenant_id: UUID, gateway_id: UUID, payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
         current = await self.get(tenant_id, gateway_id)
         fields: dict[str, Any] = {}
         if payload.get("name") is not None:
@@ -204,9 +198,7 @@ class GatewayService:
                 raise AppError(ErrorCode.GW_CONFIG_INVALID, "网关名称不能为空")
             fields["name"] = name
         if payload.get("config") is not None:
-            fields["config"] = validate_gateway_config(
-                parse_protocol(current["protocol"]), payload["config"]
-            )
+            fields["config"] = validate_gateway_config(parse_protocol(current["protocol"]), payload["config"])
         if payload.get("description") is not None:
             fields["description"] = payload["description"]
         updated = await self._repo.update_instance(tenant_id, gateway_id, fields)
@@ -255,9 +247,7 @@ class GatewayService:
         )
 
     # --------------------------------------------------------------- lifecycle
-    async def start(
-        self, tenant_id: UUID, gateway_id: UUID, *, actor: str
-    ) -> dict[str, Any]:
+    async def start(self, tenant_id: UUID, gateway_id: UUID, *, actor: str) -> dict[str, Any]:
         row = await self.get(tenant_id, gateway_id)
         config = row.get("config") or {}
         protocol = parse_protocol(row["protocol"])
@@ -336,9 +326,7 @@ class GatewayService:
             "stats": {},
         }
 
-    async def connections(
-        self, tenant_id: UUID, gateway_id: UUID, limit: int | None = None
-    ) -> list[dict[str, Any]]:
+    async def connections(self, tenant_id: UUID, gateway_id: UUID, limit: int | None = None) -> list[dict[str, Any]]:
         await self.get(tenant_id, gateway_id)
         return await self._repo.list_connections(tenant_id, gateway_id, limit)
 
@@ -415,9 +403,7 @@ class GatewayService:
         )
         return updated
 
-    async def delete_point(
-        self, tenant_id: UUID, gateway_id: UUID, point_id: UUID, *, actor: str
-    ) -> None:
+    async def delete_point(self, tenant_id: UUID, gateway_id: UUID, point_id: UUID, *, actor: str) -> None:
         row = await self.get(tenant_id, gateway_id)
         deleted = await self._repo.delete_point(tenant_id, gateway_id, point_id)
         if not deleted:
@@ -437,9 +423,7 @@ class GatewayService:
         )
 
     # -------------------------------------------------------------- uplink/downlink
-    async def uplink(
-        self, tenant_id: UUID, gateway_id: UUID, request: dict[str, Any]
-    ) -> dict[str, Any]:
+    async def uplink(self, tenant_id: UUID, gateway_id: UUID, request: dict[str, Any]) -> dict[str, Any]:
         row = await self.get(tenant_id, gateway_id)
         instance = await self._instance_for(row)
         frame = request.get("frame")
@@ -466,9 +450,7 @@ class GatewayService:
             "envelope": {key: value for key, value in envelope.items() if not key.startswith("_")},
         }
 
-    async def downlink(
-        self, tenant_id: UUID, gateway_id: UUID, request: dict[str, Any]
-    ) -> dict[str, Any]:
+    async def downlink(self, tenant_id: UUID, gateway_id: UUID, request: dict[str, Any]) -> dict[str, Any]:
         row = await self.get(tenant_id, gateway_id)
         instance = await self._instance_for(row)
         device_key = request.get("device_key") or self._config_device_key(row) or None
@@ -560,9 +542,7 @@ class GatewayService:
         self._drop_mappers(gateway_id)
         cached = self._instances.get(gateway_id)
         if cached is not None:
-            cached[1].mapper = await self._mapper_for(
-                row, self._config_device_key(row) or None
-            )
+            cached[1].mapper = await self._mapper_for(row, self._config_device_key(row) or None)
 
     async def _instance_for(self, row: dict[str, Any]) -> ProtocolGateway:
         gateway_id = row["gateway_id"]
@@ -594,9 +574,7 @@ class GatewayService:
         self._instances[gateway_id] = (fingerprint, instance)
         return instance
 
-    async def _publish_uplink(
-        self, row: dict[str, Any], message: UplinkMessage
-    ) -> dict[str, Any]:
+    async def _publish_uplink(self, row: dict[str, Any], message: UplinkMessage) -> dict[str, Any]:
         tenant_id = UUID(str(row["tenant_id"]))
         device_key = str(message.device_key).strip() if message.device_key is not None else ""
         if not device_key:

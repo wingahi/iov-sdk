@@ -8,8 +8,9 @@ REST 从请求头取凭据；浏览器 WebSocket/EventSource 无法自定义请�
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
 from uuid import UUID
 
 from iov_sdk.kernel import Principal, actor_ctx, tenant_id_ctx
@@ -36,24 +37,17 @@ def _first(values: Mapping[str, Any], *names: str) -> str:
     return ""
 
 
-def credentials_from(
-    headers: Mapping[str, Any], query: Mapping[str, Any] | None = None
-) -> ChannelCredentials:
+def credentials_from(headers: Mapping[str, Any], query: Mapping[str, Any] | None = None) -> ChannelCredentials:
     """优先请求头，其次 query/metadata；header 名大小写不敏感由调用方保证。"""
     query = query or {}
-    authorization = _first(headers, "authorization") or _first(
-        query, "token", "access_token", "accessToken"
-    )
+    authorization = _first(headers, "authorization") or _first(query, "token", "access_token", "accessToken")
     if authorization and not authorization.lower().startswith("bearer "):
         authorization = f"Bearer {authorization}"
     return ChannelCredentials(
         authorization=authorization,
-        access_key=_first(headers, "x-access-key", "accessKey")
-        or _first(query, "accessKey", "x-access-key"),
-        signature=_first(headers, "x-signature", "signature")
-        or _first(query, "signature", "x-signature"),
-        timestamp=_first(headers, "x-timestamp", "timestamp")
-        or _first(query, "timestamp", "x-timestamp"),
+        access_key=_first(headers, "x-access-key", "accessKey") or _first(query, "accessKey", "x-access-key"),
+        signature=_first(headers, "x-signature", "signature") or _first(query, "signature", "x-signature"),
+        timestamp=_first(headers, "x-timestamp", "timestamp") or _first(query, "timestamp", "x-timestamp"),
         nonce=_first(headers, "x-nonce", "nonce") or _first(query, "nonce", "x-nonce"),
     )
 

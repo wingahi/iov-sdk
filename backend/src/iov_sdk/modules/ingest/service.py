@@ -19,8 +19,8 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from iov_sdk.contracts.common import EventType
 from iov_sdk.contracts.ingest import IngestMessage
-from iov_sdk.infra.redpanda import RAW_TOPIC, RedpandaProducer
 from iov_sdk.infra.redis import RedisStore
+from iov_sdk.infra.redpanda import RAW_TOPIC, RedpandaProducer
 from iov_sdk.infra.repo import DeviceIngestRepository
 from iov_sdk.kernel import iso, utcnow, uuid7
 from iov_sdk.kernel.errors import AppError, ErrorCode
@@ -121,9 +121,7 @@ class DeviceIngestService:
         self._assert_status(principal)
         return principal
 
-    async def principal_for_topic(
-        self, tenant_id: UUID, device_type: str, device_id: UUID
-    ) -> DevicePrincipal:
+    async def principal_for_topic(self, tenant_id: UUID, device_type: str, device_id: UUID) -> DevicePrincipal:
         row = await self._repo.get_device(tenant_id, device_id)
         if row is None:
             raise AppError(
@@ -167,9 +165,7 @@ class DeviceIngestService:
         return True
 
     # --------------------------------------------------------------- accept
-    async def accept_http(
-        self, principal: DevicePrincipal, messages: list[IngestMessage]
-    ) -> IngestOutcome:
+    async def accept_http(self, principal: DevicePrincipal, messages: list[IngestMessage]) -> IngestOutcome:
         self._enforce_batch(messages)
         await self._enforce_rate(principal, len(messages))
         outcome = await self._accept(principal, messages, channel="http")
@@ -205,30 +201,22 @@ class DeviceIngestService:
             claimed = True
             if message.event_id is not None:
                 claim_key = f"{INGEST_DEDUPE_KEY}:{principal.tenant_id}:{event_id}"
-                claimed = await self._redis.set_nx(
-                    claim_key, "1", self._settings.ingest_dedupe_ttl_s
-                )
+                claimed = await self._redis.set_nx(claim_key, "1", self._settings.ingest_dedupe_ttl_s)
             if not claimed:
                 items.append((event_id, "duplicate"))
                 continue
             try:
-                await self._producer.publish(
-                    RAW_TOPIC, envelope, key=str(principal.device_id)
-                )
+                await self._producer.publish(RAW_TOPIC, envelope, key=str(principal.device_id))
             except AppError:
                 if message.event_id is not None:
-                    await self._redis.delete(
-                        f"{INGEST_DEDUPE_KEY}:{principal.tenant_id}:{event_id}"
-                    )
+                    await self._redis.delete(f"{INGEST_DEDUPE_KEY}:{principal.tenant_id}:{event_id}")
                 raise
             items.append((event_id, "accepted"))
             await self._touch_heartbeat(principal)
         return IngestOutcome(channel=channel, items=items)
 
     # ---------------------------------------------------------- validation
-    def _normalize(
-        self, principal: DevicePrincipal, message: IngestMessage
-    ) -> dict[str, Any]:
+    def _normalize(self, principal: DevicePrincipal, message: IngestMessage) -> dict[str, Any]:
         if message.tenant_id is not None and message.tenant_id != principal.tenant_id:
             raise AppError(
                 ErrorCode.TENANT_MISMATCH,
@@ -370,9 +358,7 @@ def parse_mqtt_username(username: str) -> tuple[UUID | None, str]:
         return None, ""
 
 
-def parse_mqtt_topic(
-    topic: str, prefix: str = "v1"
-) -> tuple[UUID, str, UUID, str] | None:
+def parse_mqtt_topic(topic: str, prefix: str = "v1") -> tuple[UUID, str, UUID, str] | None:
     parts = topic.split("/")
     expected = 5
     if len(parts) != expected or parts[0] != prefix:

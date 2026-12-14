@@ -24,9 +24,7 @@ from iov_sdk.kernel.errors import AppError, DependencyUnavailable, ErrorCode
 
 def _unique_violation(exc: BaseException) -> bool:
     """Postgres.acquire 会把 PostgresError 包装为 DependencyUnavailable，需沿 cause 识别唯一键冲突。"""
-    return isinstance(exc, asyncpg.UniqueViolationError) or isinstance(
-        exc.__cause__, asyncpg.UniqueViolationError
-    )
+    return isinstance(exc, asyncpg.UniqueViolationError) or isinstance(exc.__cause__, asyncpg.UniqueViolationError)
 
 
 def _row(record: asyncpg.Record | None) -> dict[str, Any] | None:
@@ -117,9 +115,7 @@ class GatewayRepository:
             return items, None
         page = items[:size]
         last = page[-1]
-        return page, encode_cursor(
-            {"createdAt": cursor_time(last["created_at"]), "id": str(last["gateway_id"])}
-        )
+        return page, encode_cursor({"createdAt": cursor_time(last["created_at"]), "id": str(last["gateway_id"])})
 
     async def list_running_instances(self) -> list[dict[str, Any]]:
         """跨租户读取运行中实例，仅用于进程启动恢复。"""
@@ -128,9 +124,7 @@ class GatewayRepository:
         )
         return [_row(row) or {} for row in rows]
 
-    async def update_instance(
-        self, tenant_id: UUID, gateway_id: UUID, fields: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    async def update_instance(self, tenant_id: UUID, gateway_id: UUID, fields: dict[str, Any]) -> dict[str, Any] | None:
         allowed = {"name", "config", "description"}
         updates = {key: value for key, value in fields.items() if key in allowed and value is not None}
         if not updates:
@@ -250,9 +244,7 @@ class GatewayRepository:
         )
         return [_row(row) or {} for row in rows]
 
-    async def mark_connection(
-        self, tenant_id: UUID, gateway_id: UUID, device_key: str, state: str
-    ) -> None:
+    async def mark_connection(self, tenant_id: UUID, gateway_id: UUID, device_key: str, state: str) -> None:
         await self._db.execute(
             """
             UPDATE gateway_connection SET state=$4, updated_at=now(), last_seen_at=now()
@@ -265,9 +257,7 @@ class GatewayRepository:
         )
 
     # ------------------------------------------------------------- point mapping
-    async def create_point(
-        self, tenant_id: UUID, gateway_id: UUID, payload: dict[str, Any]
-    ) -> dict[str, Any]:
+    async def create_point(self, tenant_id: UUID, gateway_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
         point_id = uuid7()
         try:
             row = await self._db.fetchrow(
@@ -335,9 +325,7 @@ class GatewayRepository:
             )
         return [_row(row) or {} for row in rows]
 
-    async def get_point(
-        self, tenant_id: UUID, gateway_id: UUID, point_id: UUID
-    ) -> dict[str, Any] | None:
+    async def get_point(self, tenant_id: UUID, gateway_id: UUID, point_id: UUID) -> dict[str, Any] | None:
         row = await self._db.fetchrow(
             """
             SELECT * FROM gateway_point_mapping

@@ -234,9 +234,7 @@ class DriverRuntimeService:
         except Exception:  # noqa: BLE001 - 旧容器可能已不存在
             logger.warning("遗留驱动容器清理失败 container=%s", container_id)
 
-    async def _mark_instance_failed(
-        self, instance_id: UUID, driver_id: UUID, reason: str
-    ) -> None:
+    async def _mark_instance_failed(self, instance_id: UUID, driver_id: UUID, reason: str) -> None:
         try:
             await self._repo.update_instance(
                 instance_id,
@@ -269,9 +267,7 @@ class DriverRuntimeService:
             raise AppError(ErrorCode.DRV_LOAD_FAILED, "驱动运行时未启用")
         driver = await self._repo.get(driver_id)
         if driver is None:
-            raise AppError(
-                ErrorCode.DRV_UNSUPPORTED, "驱动不存在", details={"driverId": str(driver_id)}
-            )
+            raise AppError(ErrorCode.DRV_UNSUPPORTED, "驱动不存在", details={"driverId": str(driver_id)})
         target_version = version or driver.get("current_version")
         if not target_version:
             raise AppError(
@@ -291,9 +287,7 @@ class DriverRuntimeService:
             raise AppError(ErrorCode.INVALID_ARGUMENT, "缺少 Cell 上下文，无法启动驱动实例")
 
         manifest = self._validate_manifest(version_row["manifest"])
-        existing = await self._repo.list_instances(
-            driver_id=driver_id, cell_id=cell, limit=100
-        )
+        existing = await self._repo.list_instances(driver_id=driver_id, cell_id=cell, limit=100)
         for row in existing:
             if row["version"] == target_version and row["state"] not in _TERMINAL_STATES:
                 raise AppError(
@@ -316,8 +310,8 @@ class DriverRuntimeService:
         instance_id = uuid7()
         socket_path = str(Path(self._settings.driver_runtime_ipc_dir) / f"{instance_id}.sock")
         Path(socket_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(self._settings.driver_runtime_log_dir).mkdir(parents=True, exist_ok=True)
-        Path(self._settings.driver_runtime_state_dir).mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(Path(self._settings.driver_runtime_log_dir).mkdir, parents=True, exist_ok=True)
+        await asyncio.to_thread(Path(self._settings.driver_runtime_state_dir).mkdir, parents=True, exist_ok=True)
 
         runtime_config = config or {}
         init_config = {"tenantId": str(tenant_id), "config": runtime_config}
@@ -343,9 +337,7 @@ class DriverRuntimeService:
             digest = await self._ensure_image(parse_oci_reference(manifest.runtime))
             spec = replace(spec, image_digest=digest)
             await self._repo.update_instance(instance_id, image_digest=digest)
-            supervisor = self._build_supervisor(
-                instance_id, driver_id, spec, init_params=init_params
-            )
+            supervisor = self._build_supervisor(instance_id, driver_id, spec, init_params=init_params)
             health = await supervisor.start_initial()
             await supervisor.invoke("info", {}, timeout_s=self._settings.driver_health_timeout_s)
             self._supervisors[instance_id] = supervisor
@@ -410,9 +402,7 @@ class DriverRuntimeService:
             digest = resolved.digest
         return await self._backend.pull(reference, digest)
 
-    def _build_spec(
-        self, instance_id: UUID, manifest: DriverManifest, socket_path: str
-    ) -> SandboxSpec:
+    def _build_spec(self, instance_id: UUID, manifest: DriverManifest, socket_path: str) -> SandboxSpec:
         reference = parse_oci_reference(manifest.runtime)
         return SandboxSpec(
             instance_id=str(instance_id),
@@ -448,9 +438,7 @@ class DriverRuntimeService:
         init_params: dict[str, Any],
     ) -> SandboxSupervisor:
         async def on_state(state: DriverInstanceState, reason: str | None) -> None:
-            await self._repo.update_instance(
-                instance_id, state=state.value, last_error=reason
-            )
+            await self._repo.update_instance(instance_id, state=state.value, last_error=reason)
             METRICS.set_driver_instance_state(spec.driver_id, state.value)
             circuit_code = {
                 DriverInstanceState.OPEN: 2,
@@ -464,12 +452,8 @@ class DriverRuntimeService:
         async def on_health(metrics: dict[str, Any]) -> None:
             state = str(metrics.get("state") or DriverInstanceState.RUNNING.value)
             supervisor = self._supervisors.get(instance_id)
-            restarts = supervisor.restart_count if supervisor is not None else int(
-                metrics.get("restarts", 0)
-            )
-            await self._repo.record_health(
-                instance_id, driver_id, state, metrics, restarts=restarts
-            )
+            restarts = supervisor.restart_count if supervisor is not None else int(metrics.get("restarts", 0))
+            await self._repo.record_health(instance_id, driver_id, state, metrics, restarts=restarts)
             self._observe_restarts(instance_id, spec.driver_id, restarts)
             METRICS.observe_driver_health(
                 spec.driver_id,
@@ -478,9 +462,7 @@ class DriverRuntimeService:
                 float(metrics.get("memoryMb", 0) or 0),
             )
             circuit_state = str(metrics.get("circuitState", CircuitState.CLOSED.value))
-            METRICS.set_driver_circuit(
-                spec.driver_id, {"CLOSED": 0, "HALF_OPEN": 1, "OPEN": 2}.get(circuit_state, 0)
-            )
+            METRICS.set_driver_circuit(spec.driver_id, {"CLOSED": 0, "HALF_OPEN": 1, "OPEN": 2}.get(circuit_state, 0))
             if circuit_state == CircuitState.CLOSED.value:
                 await self._recover_driver_devices(driver_id)
 
@@ -554,9 +536,7 @@ class DriverRuntimeService:
             logger.error("lifecycle-service 未注入，无法投影驱动熔断设备状态 driver=%s", driver_id)
             return
         try:
-            devices = await self._repo.list_driver_devices(
-                driver_id, states=_ACTIVE_DEVICE_STATES
-            )
+            devices = await self._repo.list_driver_devices(driver_id, states=_ACTIVE_DEVICE_STATES)
         except Exception:  # noqa: BLE001 - 投影失败不阻断熔断
             logger.exception("查询驱动设备失败 driver=%s", driver_id)
             return
@@ -591,9 +571,7 @@ class DriverRuntimeService:
         if self._lifecycle is None:
             return
         try:
-            devices = await self._repo.list_driver_devices(
-                driver_id, states=_DEGRADED_DEVICE_STATES
-            )
+            devices = await self._repo.list_driver_devices(driver_id, states=_DEGRADED_DEVICE_STATES)
         except Exception:  # noqa: BLE001 - 恢复探测失败不阻断健康采集
             logger.exception("查询待恢复驱动设备失败 driver=%s", driver_id)
             return
@@ -603,9 +581,7 @@ class DriverRuntimeService:
             if not reason.startswith(_CIRCUIT_REASON_PREFIX):
                 continue
             try:
-                await self._lifecycle.recover(
-                    device["tenant_id"], device["device_id"], actor="driver-runtime"
-                )
+                await self._lifecycle.recover(device["tenant_id"], device["device_id"], actor="driver-runtime")
             except AppError as exc:
                 logger.warning(
                     "设备恢复被拒绝 device=%s code=%s reason=%s",
@@ -614,9 +590,7 @@ class DriverRuntimeService:
                     exc.message,
                 )
                 continue
-            await self._clear_device_alarm(
-                device["tenant_id"], device["device_id"], _CIRCUIT_ALARM_CODE
-            )
+            await self._clear_device_alarm(device["tenant_id"], device["device_id"], _CIRCUIT_ALARM_CODE)
 
     # ------------------------------------------------------------------ alerts
     async def _notify_circuit_alert(self, payload: dict[str, Any]) -> None:
@@ -661,9 +635,7 @@ class DriverRuntimeService:
             )
         device = await self._registry.get_device(tenant_id, device_id) if self._registry else None
         if device is None:
-            raise AppError(
-                ErrorCode.DEV_NOT_FOUND, "设备不存在", details={"deviceId": str(device_id)}
-            )
+            raise AppError(ErrorCode.DEV_NOT_FOUND, "设备不存在", details={"deviceId": str(device_id)})
         if str(device.get("driver_id")) != str(instance["driver_id"]):
             raise AppError(
                 ErrorCode.INVALID_ARGUMENT,
@@ -726,9 +698,7 @@ class DriverRuntimeService:
                 )
                 return
             allowed = subscription.get("event_types") or []
-            event_type = str(
-                data.get("eventType") or message.get("event") or EventType.TELEMETRY.value
-            )
+            event_type = str(data.get("eventType") or message.get("event") or EventType.TELEMETRY.value)
             if event_type not in _EVENT_TYPES:
                 event_type = EventType.TELEMETRY.value
             if allowed and event_type not in allowed:
@@ -826,14 +796,10 @@ class DriverRuntimeService:
             if self._channels is not None:
                 await self._channels.publish(envelope)
         except Exception:  # noqa: BLE001 - 上报失败不阻断 IPC/采集
-            logger.exception(
-                "驱动事件上报失败 device=%s event=%s", device_id, event_key
-            )
+            logger.exception("驱动事件上报失败 device=%s event=%s", device_id, event_key)
         return envelope
 
-    async def _clear_device_alarm(
-        self, tenant_id: UUID, device_id: UUID, code: str
-    ) -> None:
+    async def _clear_device_alarm(self, tenant_id: UUID, device_id: UUID, code: str) -> None:
         if self._events is None:
             return
         try:
@@ -842,9 +808,7 @@ class DriverRuntimeService:
             logger.exception("驱动熔断告警恢复失败 device=%s", device_id)
 
     # ------------------------------------------------------- collection schedule
-    def _start_collection(
-        self, instance_id: UUID, driver_id: UUID, config: dict[str, Any]
-    ) -> None:
+    def _start_collection(self, instance_id: UUID, driver_id: UUID, config: dict[str, Any]) -> None:
         self._collection_intervals[instance_id] = self._collection_interval(config)
         if instance_id in self._collection_tasks:
             return
@@ -910,9 +874,7 @@ class DriverRuntimeService:
                 METRICS.observe_driver_collection(str(driver_id), "loop_failed")
                 await asyncio.sleep(1.0)
 
-    async def _collect_once(
-        self, instance_id: UUID, driver_id: UUID, supervisor: SandboxSupervisor
-    ) -> None:
+    async def _collect_once(self, instance_id: UUID, driver_id: UUID, supervisor: SandboxSupervisor) -> None:
         cell = self._instance_cells.get(instance_id) or self._settings.cell_id or None
         try:
             devices = await self._repo.list_driver_devices(
@@ -980,9 +942,7 @@ class DriverRuntimeService:
         )
         return await self._instance_out(instance_id)
 
-    async def restart(
-        self, tenant_id: UUID, instance_id: UUID, *, actor: str
-    ) -> dict[str, Any]:
+    async def restart(self, tenant_id: UUID, instance_id: UUID, *, actor: str) -> dict[str, Any]:
         await self._require_instance(instance_id)
         supervisor = self._supervisors.get(instance_id)
         if supervisor is None:
@@ -991,9 +951,7 @@ class DriverRuntimeService:
                 "驱动实例不在当前进程管理中，无法重启",
                 details={"instanceId": str(instance_id)},
             )
-        await self._repo.update_instance(
-            instance_id, state=DriverInstanceState.RESTARTING.value
-        )
+        await self._repo.update_instance(instance_id, state=DriverInstanceState.RESTARTING.value)
         await supervisor.request_restart()
         await self._audit.append(
             tenant_id,
@@ -1023,9 +981,7 @@ class DriverRuntimeService:
                 "驱动实例未运行",
                 details={"instanceId": str(instance_id)},
             )
-        result = await supervisor.invoke(
-            "on_config", config, timeout_s=self._settings.driver_health_timeout_s
-        )
+        result = await supervisor.invoke("on_config", config, timeout_s=self._settings.driver_health_timeout_s)
         init_params = dict(self._init_params.get(instance_id) or {})
         init_params.setdefault("tenantId", str(tenant_id))
         init_params["config"] = config
@@ -1098,9 +1054,7 @@ class DriverRuntimeService:
         state: str | None = None,
         limit: int | None = None,
     ) -> list[dict[str, Any]]:
-        rows = await self._repo.list_instances(
-            driver_id=driver_id, cell_id=cell_id, state=state, limit=limit
-        )
+        rows = await self._repo.list_instances(driver_id=driver_id, cell_id=cell_id, state=state, limit=limit)
         return [self._serialize_instance(row) for row in rows]
 
     async def health(self, instance_id: UUID, *, limit: int | None = None) -> dict[str, Any]:

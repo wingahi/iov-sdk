@@ -123,7 +123,7 @@ def _parse_dt(value: Any) -> datetime | None:
 
 
 class _SipProtocol(asyncio.DatagramProtocol):
-    def __init__(self, gateway: "SipGateway") -> None:
+    def __init__(self, gateway: SipGateway) -> None:
         self._gateway = gateway
 
     def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
@@ -136,7 +136,9 @@ class _SipProtocol(asyncio.DatagramProtocol):
 class SipGateway(ProtocolGateway):
     protocol = Protocol.SIP
 
-    def __init__(self, config: GatewayConfig, mapper: Any, on_uplink: Any, logger: logging.Logger | None = None) -> None:
+    def __init__(
+        self, config: GatewayConfig, mapper: Any, on_uplink: Any, logger: logging.Logger | None = None
+    ) -> None:
         super().__init__(config, mapper, on_uplink, logger)
         self._transport: asyncio.DatagramTransport | None = None
         self._addrs: dict[str, tuple[str, int]] = {}
@@ -162,7 +164,6 @@ class SipGateway(ProtocolGateway):
         try:
             text = data.decode("utf-8", errors="replace")
             parsed = parse_sip_message(text)
-            method = sip_method(parsed)
             device_key = sip_device_key(parsed.get("headers", {}))
             if device_key:
                 self._addrs[device_key] = addr

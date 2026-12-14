@@ -27,11 +27,7 @@ class TokenVerifier:
         self._jwks_expiry: float = 0.0
 
     def _allowed_algorithms(self) -> set[str]:
-        return {
-            item.strip().upper()
-            for item in self._settings.jwt_allowed_algorithms.split(",")
-            if item.strip()
-        }
+        return {item.strip().upper() for item in self._settings.jwt_allowed_algorithms.split(",") if item.strip()}
 
     async def _jwks_keys(self) -> dict[str, Any]:
         now = time.time()
@@ -72,9 +68,7 @@ class TokenVerifier:
                     return jwt.PyJWK(key).key
                 except jwt.PyJWTError:
                     continue
-        raise AppError(
-            ErrorCode.AUTH_INVALID_TOKEN, "JWKS 中无匹配 kid", details={"kid": kid, "alg": alg}
-        )
+        raise AppError(ErrorCode.AUTH_INVALID_TOKEN, "JWKS 中无匹配 kid", details={"kid": kid, "alg": alg})
 
     async def _select_key(self, token: str) -> tuple[Any, str]:
         """按配置选择验签密钥：hs256 共享密钥 / jwks 公钥集 / auto 兼容旧链路。"""
@@ -89,17 +83,13 @@ class TokenVerifier:
         mode = self._settings.jwt_verify_mode
         if mode == "hs256":
             if alg != "HS256":
-                raise AppError(
-                    ErrorCode.AUTH_INVALID_TOKEN, "HS256 模式下拒绝非对称算法", details={"alg": alg}
-                )
+                raise AppError(ErrorCode.AUTH_INVALID_TOKEN, "HS256 模式下拒绝非对称算法", details={"alg": alg})
             if not self._settings.jwt_hs256_secret:
                 raise AppError(ErrorCode.AUTH_CACHE_MISS, "未配置 HS256 密钥")
             return self._settings.jwt_hs256_secret, alg
         if mode == "jwks":
             if alg == "HS256":
-                raise AppError(
-                    ErrorCode.AUTH_INVALID_TOKEN, "JWKS 模式下拒绝 HS256 算法", details={"alg": alg}
-                )
+                raise AppError(ErrorCode.AUTH_INVALID_TOKEN, "JWKS 模式下拒绝 HS256 算法", details={"alg": alg})
             return self._public_key_for(token, await self._jwks_keys(), alg), alg
         # auto：保持既有 HS256 / 本地 PEM / JWKS 兼容链路
         if alg == "HS256":

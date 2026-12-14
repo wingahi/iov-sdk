@@ -23,12 +23,8 @@ class ModelService:
         self._repo = repo
         self._audit = audit
 
-    async def create(
-        self, tenant_id: UUID, payload: dict[str, Any], *, actor: str
-    ) -> dict[str, Any]:
-        existing = await self._repo.get_version(
-            tenant_id, payload["model_id"], payload["model_version"]
-        )
+    async def create(self, tenant_id: UUID, payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
+        existing = await self._repo.get_version(tenant_id, payload["model_id"], payload["model_version"])
         if existing is not None:
             raise AppError(
                 ErrorCode.INVALID_ARGUMENT,
@@ -37,9 +33,7 @@ class ModelService:
             )
         latest = await self._repo.latest(tenant_id, payload["model_id"])
         if latest is not None:
-            violations = check_compatibility(
-                latest["spec"], payload, payload["model_version"], latest["model_version"]
-            )
+            violations = check_compatibility(latest["spec"], payload, payload["model_version"], latest["model_version"])
             if violations:
                 raise AppError(
                     ErrorCode.INVALID_ARGUMENT,
@@ -64,9 +58,7 @@ class ModelService:
             raise AppError(ErrorCode.INVALID_ARGUMENT, "模型不存在", details={"definitionId": str(definition_id)})
         return row
 
-    async def get_model(
-        self, tenant_id: UUID, model_id: str, model_version: str | None
-    ) -> dict[str, Any]:
+    async def get_model(self, tenant_id: UUID, model_id: str, model_version: str | None) -> dict[str, Any]:
         row = await self._repo.get_version(tenant_id, model_id, model_version)
         if row is None and model_version is None:
             row = await self._repo.latest(tenant_id, model_id)

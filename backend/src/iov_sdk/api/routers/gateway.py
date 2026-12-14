@@ -149,9 +149,7 @@ async def create_point(
     principal: Principal = Depends(require_permission("gateway:write")),
     container: Container = Depends(get_container),
 ) -> PointOut:
-    row = await container.gateways.create_point(
-        tenant_id, gateway_id, payload.model_dump(), actor=principal.subject
-    )
+    row = await container.gateways.create_point(tenant_id, gateway_id, payload.model_dump(), actor=principal.subject)
     return to_model(PointOut, row)
 
 

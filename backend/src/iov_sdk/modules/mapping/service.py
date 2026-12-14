@@ -41,12 +41,8 @@ class MappingService:
                 resolved[name] = entry["entries"]
         return resolved
 
-    async def create(
-        self, tenant_id: UUID, payload: dict[str, Any], *, actor: str
-    ) -> dict[str, Any]:
-        await self._models.get_version(tenant_id, payload["model_id"], None) or self._raise_model(
-            payload["model_id"]
-        )
+    async def create(self, tenant_id: UUID, payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
+        await self._models.get_version(tenant_id, payload["model_id"], None) or self._raise_model(payload["model_id"])
         dictionaries = await self._dictionaries(tenant_id, payload["rules"])
         compile_mapping(payload, dictionary_resolver=dictionaries.get)
         row = await self._repo.create(tenant_id, {**payload, "status": "ACTIVE"})
@@ -76,9 +72,7 @@ class MappingService:
     ) -> tuple[list[dict[str, Any]], str | None]:
         return await self._repo.list_mappings(tenant_id, cursor, limit, model_id)
 
-    async def update(
-        self, tenant_id: UUID, mapping_id: UUID, payload: dict[str, Any], *, actor: str
-    ) -> dict[str, Any]:
+    async def update(self, tenant_id: UUID, mapping_id: UUID, payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
         existing = await self.get(tenant_id, mapping_id)
         if payload["mapping_version"] == existing["mapping_version"]:
             raise AppError(
@@ -86,9 +80,7 @@ class MappingService:
                 "映射版本不可变，更新必须使用新版本号",
                 details={"mappingVersion": existing["mapping_version"]},
             )
-        await self._models.get_version(tenant_id, payload["model_id"], None) or self._raise_model(
-            payload["model_id"]
-        )
+        await self._models.get_version(tenant_id, payload["model_id"], None) or self._raise_model(payload["model_id"])
         dictionaries = await self._dictionaries(tenant_id, payload["rules"])
         new_payload = {key: value for key, value in payload.items() if key != "mapping_id"}
         compile_mapping(new_payload, dictionary_resolver=dictionaries.get)
@@ -170,11 +162,7 @@ class MappingService:
             target = rule["target"]
             head = target.split(".")[0]
             # 物模型属性/事件 key 允许带点（如 video.online），需同时接受完整 target 与首段
-            if (
-                target not in known
-                and head not in known
-                and head not in ("alarm", "event", "telemetry")
-            ):
+            if target not in known and head not in known and head not in ("alarm", "event", "telemetry"):
                 errors.append(
                     {
                         "rule": index,

@@ -25,9 +25,7 @@ from iov_sdk.kernel.errors import AppError, DependencyUnavailable, ErrorCode
 
 def _unique_violation(exc: BaseException) -> bool:
     """Postgres.acquire 会把 PostgresError 包装为 DependencyUnavailable，需沿 cause 识别唯一键冲突。"""
-    return isinstance(exc, asyncpg.UniqueViolationError) or isinstance(
-        exc.__cause__, asyncpg.UniqueViolationError
-    )
+    return isinstance(exc, asyncpg.UniqueViolationError) or isinstance(exc.__cause__, asyncpg.UniqueViolationError)
 
 
 class InboundWebhookRepository:
@@ -80,9 +78,7 @@ class InboundWebhookRepository:
 
     async def get_by_id(self, webhook_id: UUID) -> dict[str, Any] | None:
         """入站请求没有租户上下文，只能按 webhookId 定位配置。"""
-        row = await self._db.fetchrow(
-            "SELECT * FROM inbound_webhook WHERE webhook_id=$1", webhook_id
-        )
+        row = await self._db.fetchrow("SELECT * FROM inbound_webhook WHERE webhook_id=$1", webhook_id)
         return dict(row) if row else None
 
     async def list_for_tenant(self, tenant_id: UUID) -> list[dict[str, Any]]:
@@ -92,9 +88,7 @@ class InboundWebhookRepository:
         )
         return [dict(row) for row in rows]
 
-    async def set_status(
-        self, tenant_id: UUID, webhook_id: UUID, status: str
-    ) -> dict[str, Any] | None:
+    async def set_status(self, tenant_id: UUID, webhook_id: UUID, status: str) -> dict[str, Any] | None:
         row = await self._db.fetchrow(
             """
             UPDATE inbound_webhook SET status=$3, updated_at=now()
@@ -121,9 +115,7 @@ class InboundWebhookRepository:
         )
 
     # ----------------------------------------------------------- deliveries
-    async def find_delivery(
-        self, tenant_id: UUID, webhook_id: UUID, idempotency_key: str
-    ) -> dict[str, Any] | None:
+    async def find_delivery(self, tenant_id: UUID, webhook_id: UUID, idempotency_key: str) -> dict[str, Any] | None:
         row = await self._db.fetchrow(
             """
             SELECT * FROM inbound_webhook_delivery
@@ -187,9 +179,7 @@ class InboundWebhookRepository:
             )
         return existing, False
 
-    async def get_delivery(
-        self, tenant_id: UUID, webhook_id: UUID, delivery_id: UUID
-    ) -> dict[str, Any] | None:
+    async def get_delivery(self, tenant_id: UUID, webhook_id: UUID, delivery_id: UUID) -> dict[str, Any] | None:
         row = await self._db.fetchrow(
             """
             SELECT * FROM inbound_webhook_delivery
@@ -240,6 +230,4 @@ class InboundWebhookRepository:
             return items, None
         page = items[:size]
         last = page[-1]
-        return page, encode_cursor(
-            {"receivedAt": cursor_time(last["received_at"]), "id": str(last["delivery_id"])}
-        )
+        return page, encode_cursor({"receivedAt": cursor_time(last["received_at"]), "id": str(last["delivery_id"])})

@@ -37,7 +37,9 @@ class MqttGateway(ProtocolGateway):
 
     protocol = Protocol.MQTT
 
-    def __init__(self, config: GatewayConfig, mapper: Any, on_uplink: Any, logger: logging.Logger | None = None) -> None:
+    def __init__(
+        self, config: GatewayConfig, mapper: Any, on_uplink: Any, logger: logging.Logger | None = None
+    ) -> None:
         super().__init__(config, mapper, on_uplink, logger)
         self._client: Any = None
         self._connected = asyncio.Event()
@@ -80,7 +82,7 @@ class MqttGateway(ProtocolGateway):
         self._client = client
         try:
             await asyncio.wait_for(self._connected.wait(), timeout=self.config.timeout_s)
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             client.loop_stop()
             self._client = None
             raise AppError(
@@ -121,9 +123,7 @@ class MqttGateway(ProtocolGateway):
             return
         topic = getattr(message, "topic", "")
         payload = getattr(message, "payload", b"")
-        self._loop.call_soon_threadsafe(
-            lambda: asyncio.ensure_future(self._handle_message(topic, payload))
-        )
+        self._loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self._handle_message(topic, payload)))
 
     async def _handle_message(self, topic: str, payload: bytes) -> None:
         try:
@@ -182,9 +182,7 @@ class MqttGateway(ProtocolGateway):
             raise AppError(ErrorCode.GW_ENCODE_FAILED, "MQTT 下行缺少 deviceKey")
         params = dict(command.params or {})
         device_type = str(params.pop("deviceType", None) or self.config.get("deviceType") or "device")
-        topic = (
-            f"{self._topic_prefix}/{self.config.tenant_id}/{device_type}/{command.device_key}/down"
-        )
+        topic = f"{self._topic_prefix}/{self.config.tenant_id}/{device_type}/{command.device_key}/down"
         payload = {
             "commandId": command.command_id,
             "service": command.service,

@@ -62,9 +62,7 @@ class ModelDefinitionRepository:
         )
         return dict(row) if row else None
 
-    async def get_version(
-        self, tenant_id: UUID, model_id: str, model_version: str | None
-    ) -> dict[str, Any] | None:
+    async def get_version(self, tenant_id: UUID, model_id: str, model_version: str | None) -> dict[str, Any] | None:
         if model_version:
             row = await self._db.fetchrow(
                 """
@@ -156,9 +154,7 @@ class ModelDefinitionRepository:
         )
         return dict(row) if row else None
 
-    async def deprecate_previous(
-        self, tenant_id: UUID, model_id: str, keep_definition_id: UUID
-    ) -> None:
+    async def deprecate_previous(self, tenant_id: UUID, model_id: str, keep_definition_id: UUID) -> None:
         await self._db.execute(
             """
             UPDATE model_definition SET status='DEPRECATED'
@@ -250,9 +246,7 @@ class MappingRepository:
             clauses.append(f"model_id=${len(args)}")
         if cursor_data:
             args.extend([parse_cursor_time(cursor_data["createdAt"]), UUID(cursor_data["id"])])
-            clauses.append(
-                f"(created_at, mapping_id) < (${len(args) - 1}::timestamptz, ${len(args)}::uuid)"
-            )
+            clauses.append(f"(created_at, mapping_id) < (${len(args) - 1}::timestamptz, ${len(args)}::uuid)")
         args.append(size + 1)
         sql = (
             "SELECT * FROM mapping WHERE "
@@ -311,9 +305,7 @@ class MappingRepository:
         )
         return dict(row) if row else None
 
-    async def upsert_dictionary(
-        self, tenant_id: UUID, name: str, version: str, entries: dict[str, str]
-    ) -> None:
+    async def upsert_dictionary(self, tenant_id: UUID, name: str, version: str, entries: dict[str, str]) -> None:
         await self._db.execute(
             """
             INSERT INTO mapping_dictionary (tenant_id, name, version, entries) VALUES ($1,$2,$3,$4)
@@ -417,9 +409,7 @@ class DriverRepository:
         row = await self._db.fetchrow("SELECT * FROM driver WHERE driver_key=$1", driver_key)
         return dict(row) if row else None
 
-    async def list_drivers(
-        self, cursor: str | None, limit: int | None
-    ) -> tuple[list[dict[str, Any]], str | None]:
+    async def list_drivers(self, cursor: str | None, limit: int | None) -> tuple[list[dict[str, Any]], str | None]:
         size = page_size(limit)
         cursor_data = decode_cursor(cursor)
         if cursor_data:
@@ -541,9 +531,7 @@ class DriverRepository:
         return dict(row)
 
     async def get_instance(self, instance_id: UUID) -> dict[str, Any] | None:
-        row = await self._db.fetchrow(
-            "SELECT * FROM driver_instance WHERE instance_id=$1", instance_id
-        )
+        row = await self._db.fetchrow("SELECT * FROM driver_instance WHERE instance_id=$1", instance_id)
         return dict(row) if row else None
 
     async def list_instances(
@@ -634,9 +622,7 @@ class DriverRepository:
         )
         return dict(row)
 
-    async def list_health(
-        self, instance_id: UUID, *, limit: int | None = None
-    ) -> list[dict[str, Any]]:
+    async def list_health(self, instance_id: UUID, *, limit: int | None = None) -> list[dict[str, Any]]:
         rows = await self._db.fetch(
             """
             SELECT * FROM driver_health WHERE instance_id=$1
@@ -679,7 +665,7 @@ class DriverRepository:
             f"""
             SELECT tenant_id, device_id, device_key, driver_id, cell_id, status,
                    model_id, last_error
-            FROM device WHERE {' AND '.join(clauses)}
+            FROM device WHERE {" AND ".join(clauses)}
             ORDER BY device_id LIMIT ${len(args)}
             """,
             *args,
@@ -789,9 +775,7 @@ class ConfigVersionRepository:
         )
         return dict(row) if row else None
 
-    async def previous_active(
-        self, tenant_id: UUID, version: str, revision: int
-    ) -> dict[str, Any] | None:
+    async def previous_active(self, tenant_id: UUID, version: str, revision: int) -> dict[str, Any] | None:
         row = await self._db.fetchrow(
             """
             SELECT * FROM config_version
@@ -847,9 +831,7 @@ class SubscriptionRepository:
     def __init__(self, db: Postgres) -> None:
         self._db = db
 
-    async def create(
-        self, tenant_id: UUID, filter_: dict[str, Any], target: dict[str, Any]
-    ) -> dict[str, Any]:
+    async def create(self, tenant_id: UUID, filter_: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
         row = await self._db.fetchrow(
             """
             INSERT INTO subscription (subscription_id, tenant_id, filter, target)
@@ -864,9 +846,7 @@ class SubscriptionRepository:
         return dict(row)
 
     async def list(self, tenant_id: UUID) -> list[dict[str, Any]]:
-        rows = await self._db.fetch(
-            "SELECT * FROM subscription WHERE tenant_id=$1 ORDER BY created_at DESC", tenant_id
-        )
+        rows = await self._db.fetch("SELECT * FROM subscription WHERE tenant_id=$1 ORDER BY created_at DESC", tenant_id)
         return [dict(row) for row in rows]
 
     async def get(self, tenant_id: UUID, subscription_id: UUID) -> dict[str, Any] | None:
@@ -917,9 +897,7 @@ class MaskingPolicyRepository:
     def __init__(self, db: Postgres) -> None:
         self._db = db
 
-    async def upsert(
-        self, tenant_id: UUID, field: str, level: str, strategy: str, roles: list[str]
-    ) -> dict[str, Any]:
+    async def upsert(self, tenant_id: UUID, field: str, level: str, strategy: str, roles: list[str]) -> dict[str, Any]:
         row = await self._db.fetchrow(
             """
             INSERT INTO masking_policy (policy_id, tenant_id, field, level, strategy, roles)
@@ -939,9 +917,7 @@ class MaskingPolicyRepository:
         return dict(row)
 
     async def list(self, tenant_id: UUID) -> list[dict[str, Any]]:
-        rows = await self._db.fetch(
-            "SELECT * FROM masking_policy WHERE tenant_id=$1 ORDER BY field", tenant_id
-        )
+        rows = await self._db.fetch("SELECT * FROM masking_policy WHERE tenant_id=$1 ORDER BY field", tenant_id)
         return [dict(row) for row in rows]
 
 
@@ -1084,14 +1060,10 @@ class ApiCredentialRepository:
         return dict(row)
 
     async def get(self, access_key: str) -> dict[str, Any] | None:
-        row = await self._db.fetchrow(
-            "SELECT * FROM api_credential WHERE access_key=$1", access_key
-        )
+        row = await self._db.fetchrow("SELECT * FROM api_credential WHERE access_key=$1", access_key)
         return dict(row) if row else None
 
-    async def get_for_tenant(
-        self, tenant_id: UUID, access_key: str
-    ) -> dict[str, Any] | None:
+    async def get_for_tenant(self, tenant_id: UUID, access_key: str) -> dict[str, Any] | None:
         row = await self._db.fetchrow(
             "SELECT * FROM api_credential WHERE tenant_id=$1 AND access_key=$2",
             tenant_id,
@@ -1107,12 +1079,8 @@ class ApiCredentialRepository:
         args: list[Any] = [tenant_id]
         clauses = ["tenant_id=$1"]
         if cursor_data:
-            args.extend(
-                [parse_cursor_time(cursor_data["createdAt"]), str(cursor_data["id"])]
-            )
-            clauses.append(
-                f"(created_at, access_key) < (${len(args) - 1}::timestamptz, ${len(args)}::text)"
-            )
+            args.extend([parse_cursor_time(cursor_data["createdAt"]), str(cursor_data["id"])])
+            clauses.append(f"(created_at, access_key) < (${len(args) - 1}::timestamptz, ${len(args)}::text)")
         args.append(size + 1)
         sql = (
             "SELECT * FROM api_credential WHERE "
@@ -1124,13 +1092,9 @@ class ApiCredentialRepository:
             return rows, None
         page_rows = rows[:size]
         last = page_rows[-1]
-        return page_rows, encode_cursor(
-            {"createdAt": cursor_time(last["created_at"]), "id": last["access_key"]}
-        )
+        return page_rows, encode_cursor({"createdAt": cursor_time(last["created_at"]), "id": last["access_key"]})
 
-    async def revoke(
-        self, tenant_id: UUID, access_key: str
-    ) -> dict[str, Any] | None:
+    async def revoke(self, tenant_id: UUID, access_key: str) -> dict[str, Any] | None:
         row = await self._db.fetchrow(
             """
             UPDATE api_credential SET revoked_at=now()
@@ -1142,9 +1106,7 @@ class ApiCredentialRepository:
         )
         return dict(row) if row else None
 
-    async def set_disabled(
-        self, tenant_id: UUID, access_key: str, *, disabled: bool
-    ) -> dict[str, Any] | None:
+    async def set_disabled(self, tenant_id: UUID, access_key: str, *, disabled: bool) -> dict[str, Any] | None:
         row = await self._db.fetchrow(
             """
             UPDATE api_credential

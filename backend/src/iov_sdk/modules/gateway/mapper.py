@@ -6,8 +6,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any
 
 from iov_sdk.kernel.errors import AppError, ErrorCode
 from iov_sdk.modules.gateway.base import Protocol
@@ -36,7 +37,7 @@ class PointSpec:
     metadata: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_record(cls, record: dict[str, Any]) -> "PointSpec":
+    def from_record(cls, record: dict[str, Any]) -> PointSpec:
         data_type = str(_get(record, "data_type", "dataType", default="float")).strip().lower()
         enum_raw = _get(record, "enum_map", "enumMap", default={}) or {}
         if not isinstance(enum_raw, dict):
@@ -182,7 +183,7 @@ class PointMapper:
         self._points = list(points)
 
     @classmethod
-    def from_records(cls, records: Iterable[dict[str, Any]]) -> "PointMapper":
+    def from_records(cls, records: Iterable[dict[str, Any]]) -> PointMapper:
         return cls(PointSpec.from_record(record) for record in records)
 
     def __len__(self) -> int:
@@ -193,11 +194,7 @@ class PointMapper:
         return list(self._points)
 
     def modbus_points(self, register_type: str | None = None) -> list[PointSpec]:
-        return [
-            point
-            for point in self._points
-            if register_type is None or point.register_type == register_type
-        ]
+        return [point for point in self._points if register_type is None or point.register_type == register_type]
 
     def decode(self, payload: Any, protocol: Protocol) -> dict[str, Any]:
         values: dict[str, Any] = {}

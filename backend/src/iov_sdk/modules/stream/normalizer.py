@@ -18,8 +18,8 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from iov_sdk.contracts.common import AlertLevel, EventType
 from iov_sdk.infra.objectstore import ObjectStore
-from iov_sdk.infra.redpanda import ALARM_TOPIC, RAW_TOPIC, STD_TOPIC, RedpandaProducer, build_consumer
 from iov_sdk.infra.redis import RedisStore
+from iov_sdk.infra.redpanda import ALARM_TOPIC, RAW_TOPIC, STD_TOPIC, RedpandaProducer, build_consumer
 from iov_sdk.infra.repo import DeviceRegistryRepository, ModelDefinitionRepository
 from iov_sdk.kernel import iso, utcnow, uuid7
 from iov_sdk.kernel.errors import AppError, ErrorCode
@@ -250,9 +250,7 @@ class StreamNormalizer:
         self._monitor.record_raw_stored()
         if self._redis is not None:
             try:
-                await self._redis.set_str(
-                    marker, ref, ttl_s=max(60, self._settings.raw_store_marker_ttl_s)
-                )
+                await self._redis.set_str(marker, ref, ttl_s=max(60, self._settings.raw_store_marker_ttl_s))
             except Exception:  # noqa: BLE001
                 logger.warning("写入原始报文落盘标记失败 rawRef=%s", ref, exc_info=True)
         return ref, len(body)
@@ -309,9 +307,7 @@ class StreamNormalizer:
         self._monitor.record_raw_ingested()
         if self._redis is not None:
             try:
-                await self._redis.set_str(
-                    marker, str(event_id), ttl_s=max(60, self._settings.raw_store_marker_ttl_s)
-                )
+                await self._redis.set_str(marker, str(event_id), ttl_s=max(60, self._settings.raw_store_marker_ttl_s))
             except Exception:  # noqa: BLE001
                 logger.warning("写入 raw_ingested 标记失败 eventId=%s", event_id, exc_info=True)
 
@@ -437,14 +433,10 @@ def raw_object_key(
 ) -> str:
     """原始报文对象键：cell/年/月/日/时/租户/设备/事件，便于按清单对账。"""
     cell = settings.cell_id or "cell"
-    return (
-        f"raw/{cell}/{when:%Y/%m/%d/%H}/{tenant_id}/{device_id}/{event_id}.json"
-    )
+    return f"raw/{cell}/{when:%Y/%m/%d/%H}/{tenant_id}/{device_id}/{event_id}.json"
 
 
-def raw_ingested_event_id(
-    tenant_id: UUID, device_id: UUID, source_event_id: UUID
-) -> UUID:
+def raw_ingested_event_id(tenant_id: UUID, device_id: UUID, source_event_id: UUID) -> UUID:
     """raw_ingested 事件幂等键：同一原始报文重复投递得到同一事件 ID。"""
     return uuid5(
         NAMESPACE_URL,

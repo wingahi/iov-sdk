@@ -44,9 +44,7 @@ class ExportService:
         self._masking = masking
         self._audit = audit
 
-    async def create(
-        self, tenant_id: UUID, payload: dict[str, Any], *, roles: list[str], actor: str
-    ) -> dict[str, Any]:
+    async def create(self, tenant_id: UUID, payload: dict[str, Any], *, roles: list[str], actor: str) -> dict[str, Any]:
         data_type = payload["data_type"]
         count = await self._estimate(
             tenant_id, data_type, payload["from_time"], payload["to_time"], payload.get("device_ids", [])
@@ -138,9 +136,7 @@ class ExportService:
             content_type = "application/json"
 
         key = f"exports/{tenant_id}/{task['task_id']}.{extension}"
-        await self._store.put_bytes(
-            self._settings.s3_bucket_archive, key, body, content_type=content_type
-        )
+        await self._store.put_bytes(self._settings.s3_bucket_archive, key, body, content_type=content_type)
         url = await self._store.presigned_url(self._settings.s3_bucket_archive, key)
         await self._repo.update(
             task["task_id"],
@@ -150,9 +146,7 @@ class ExportService:
             download_url=url,
         )
 
-    async def _collect(
-        self, tenant_id: UUID, data_type: str, request: dict[str, Any]
-    ) -> list[dict[str, Any]]:
+    async def _collect(self, tenant_id: UUID, data_type: str, request: dict[str, Any]) -> list[dict[str, Any]]:
         if data_type == "devices":
             rows: list[dict[str, Any]] = []
             cursor: str | None = None

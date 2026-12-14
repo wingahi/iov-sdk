@@ -17,14 +17,10 @@ class TenantConsumptionPolicyRepository:
         self._db = db
 
     async def get(self, tenant_id: UUID) -> dict[str, Any] | None:
-        row = await self._db.fetchrow(
-            "SELECT * FROM tenant_consumption_policy WHERE tenant_id=$1", tenant_id
-        )
+        row = await self._db.fetchrow("SELECT * FROM tenant_consumption_policy WHERE tenant_id=$1", tenant_id)
         return dict(row) if row else None
 
-    async def upsert(
-        self, tenant_id: UUID, *, mode: str, actor: str
-    ) -> dict[str, Any]:
+    async def upsert(self, tenant_id: UUID, *, mode: str, actor: str) -> dict[str, Any]:
         row = await self._db.fetchrow(
             """
             INSERT INTO tenant_consumption_policy (tenant_id, mode, updated_by, updated_at)
@@ -43,7 +39,5 @@ class TenantConsumptionPolicyRepository:
         return dict(row)
 
     async def delete(self, tenant_id: UUID) -> bool:
-        result = await self._db.execute(
-            "DELETE FROM tenant_consumption_policy WHERE tenant_id=$1", tenant_id
-        )
+        result = await self._db.execute("DELETE FROM tenant_consumption_policy WHERE tenant_id=$1", tenant_id)
         return result.endswith("1")

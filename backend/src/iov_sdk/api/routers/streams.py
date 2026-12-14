@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any, AsyncIterator
+from collections.abc import AsyncIterator
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, WebSocket
@@ -83,14 +84,10 @@ async def stream_sse(
 ) -> StreamingResponse:
     headers = {key.lower(): value for key, value in request.headers.items()}
     creds = credentials_from(headers, request.query_params)
-    principal = await container.auth.authenticate(
-        creds, method="GET", path=request.url.path
-    )
+    principal = await container.auth.authenticate(creds, method="GET", path=request.url.path)
     RBAC.require(principal, "stream:read")
     filter_ = filter_from_query(request.query_params)
-    subscriber = await container.channel_hub.open_subscription(
-        UUID(principal.tenant_id), filter_
-    )
+    subscriber = await container.channel_hub.open_subscription(UUID(principal.tenant_id), filter_)
     last_event_id = (
         request.headers.get("last-event-id")
         or request.query_params.get("lastEventId")
@@ -135,7 +132,7 @@ async def _sse_events(
         while True:
             try:
                 item = await asyncio.wait_for(subscriber.queue.get(), timeout=heartbeat_s)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 yield ": heartbeat\n\n"
                 continue
             if subscriber.overflow:
@@ -171,9 +168,7 @@ async def stream_ws(websocket: WebSocket) -> None:
     creds = credentials_from(headers, websocket.query_params)
     await websocket.accept()
     try:
-        principal = await container.auth.authenticate(
-            creds, method="GET", path=websocket.url.path
-        )
+        principal = await container.auth.authenticate(creds, method="GET", path=websocket.url.path)
         RBAC.require(principal, "stream:read")
         filter_ = filter_from_query(websocket.query_params)
     except AppError as exc:
@@ -201,9 +196,7 @@ async def _ws_session(
     hub = container.channel_hub
     heartbeat_s = max(1.0, float(settings.northbound_stream_heartbeat_s))
     try:
-        subscriber: ChannelSubscriber | None = await hub.open_subscription(
-            UUID(principal.tenant_id), filter_
-        )
+        subscriber: ChannelSubscriber | None = await hub.open_subscription(UUID(principal.tenant_id), filter_)
     except AppError as exc:
         await _ws_send(websocket, _error_payload(exc, request_id))
         await websocket.close(code=_CLOSE_CODES.get(exc.http_status, 1011), reason=exc.code)
@@ -229,9 +222,7 @@ async def _ws_session(
                 wait_set.add(queue_task)
             if recv_task is not None:
                 wait_set.add(recv_task)
-            done, _ = await asyncio.wait(
-                wait_set, timeout=heartbeat_s, return_when=asyncio.FIRST_COMPLETED
-            )
+            done, _ = await asyncio.wait(wait_set, timeout=heartbeat_s, return_when=asyncio.FIRST_COMPLETED)
             if not done:
                 if queue_task is not None:
                     queue_task.cancel()
@@ -323,9 +314,7 @@ async def _ws_handle_message(
     if action == "subscribe":
         try:
             filter_ = validate_filter(message.get("filter") or {})
-            new_subscriber = await container.channel_hub.open_subscription(
-                UUID(principal.tenant_id), filter_
-            )
+            new_subscriber = await container.channel_hub.open_subscription(UUID(principal.tenant_id), filter_)
         except AppError as exc:
             await _ws_send(websocket, _error_payload(exc, request_id))
             return "none", None

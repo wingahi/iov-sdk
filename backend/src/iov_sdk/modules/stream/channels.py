@@ -15,8 +15,9 @@ import asyncio
 import json
 import time
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -137,9 +138,7 @@ class NorthboundChannelHub:
             maxlen=max(0, int(settings.northbound_stream_replay_buffer))
         )
 
-    async def open_subscription(
-        self, tenant_id: UUID, filter_: dict[str, Any]
-    ) -> ChannelSubscriber:
+    async def open_subscription(self, tenant_id: UUID, filter_: dict[str, Any]) -> ChannelSubscriber:
         if len(self._subscribers) >= self._settings.northbound_stream_max_connections:
             raise AppError(
                 ErrorCode.SCALE_BACKPRESSURE,
@@ -187,9 +186,7 @@ class NorthboundChannelHub:
         if event_id and self._recent.maxlen:
             self._recent.append((str(tenant_id), event_id, envelope))
 
-        subscribers = [
-            item for item in self._subscribers if str(item.tenant_id) == str(tenant_id)
-        ]
+        subscribers = [item for item in self._subscribers if str(item.tenant_id) == str(tenant_id)]
         if not subscribers:
             return 0
         scope: dict[str, Any] | None = None
@@ -200,25 +197,17 @@ class NorthboundChannelHub:
         for subscriber in subscribers:
             if not filter_matches(subscriber.filter, envelope, scope):
                 continue
-            subscriber.offer(
-                {"subscriptionId": str(subscriber.subscription_id), "event": event}
-            )
+            subscriber.offer({"subscriptionId": str(subscriber.subscription_id), "event": event})
             delivered += 1
         return delivered
 
-    async def replay_after(
-        self, subscriber: ChannelSubscriber, last_event_id: str
-    ) -> list[dict[str, Any]]:
+    async def replay_after(self, subscriber: ChannelSubscriber, last_event_id: str) -> list[dict[str, Any]]:
         """SSE Last-Event-ID 续传：仅回放仍在环形缓冲内且匹配过滤的事件。"""
         if not last_event_id or not self._recent.maxlen:
             return []
         entries = list(self._recent)
         index = next(
-            (
-                position
-                for position, (_, event_id, _) in enumerate(entries)
-                if event_id == last_event_id
-            ),
+            (position for position, (_, event_id, _) in enumerate(entries) if event_id == last_event_id),
             None,
         )
         if index is None:
@@ -249,9 +238,7 @@ class NorthboundChannelHub:
             "replayBufferSize": len(self._recent),
         }
 
-    async def _device_scope(
-        self, tenant_id: UUID, device_id: Any
-    ) -> dict[str, Any] | None:
+    async def _device_scope(self, tenant_id: UUID, device_id: Any) -> dict[str, Any] | None:
         try:
             device_uuid = UUID(str(device_id))
         except (TypeError, ValueError):

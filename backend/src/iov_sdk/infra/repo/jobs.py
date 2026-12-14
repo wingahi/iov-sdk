@@ -23,9 +23,7 @@ class ExportTaskRepository:
     def __init__(self, db: Postgres) -> None:
         self._db = db
 
-    async def create(
-        self, tenant_id: UUID, data_type: str, format_: str, request: dict[str, Any]
-    ) -> dict[str, Any]:
+    async def create(self, tenant_id: UUID, data_type: str, format_: str, request: dict[str, Any]) -> dict[str, Any]:
         row = await self._db.fetchrow(
             """
             INSERT INTO export_task (task_id, tenant_id, data_type, format, request)
@@ -41,9 +39,7 @@ class ExportTaskRepository:
         return dict(row)
 
     async def get(self, tenant_id: UUID, task_id: UUID) -> dict[str, Any] | None:
-        row = await self._db.fetchrow(
-            "SELECT * FROM export_task WHERE tenant_id=$1 AND task_id=$2", tenant_id, task_id
-        )
+        row = await self._db.fetchrow("SELECT * FROM export_task WHERE tenant_id=$1 AND task_id=$2", tenant_id, task_id)
         return dict(row) if row else None
 
     async def list_for_tenant(
@@ -128,9 +124,7 @@ class ReplayTaskRepository:
         return dict(row)
 
     async def get(self, tenant_id: UUID, task_id: UUID) -> dict[str, Any] | None:
-        row = await self._db.fetchrow(
-            "SELECT * FROM replay_task WHERE tenant_id=$1 AND task_id=$2", tenant_id, task_id
-        )
+        row = await self._db.fetchrow("SELECT * FROM replay_task WHERE tenant_id=$1 AND task_id=$2", tenant_id, task_id)
         return dict(row) if row else None
 
     async def update(
@@ -170,9 +164,7 @@ class EventDlqReplayRepository:
         )
         return dict(row) if row else None
 
-    async def get_many(
-        self, tenant_id: UUID, dlq_ids: list[UUID]
-    ) -> dict[str, dict[str, Any]]:
+    async def get_many(self, tenant_id: UUID, dlq_ids: list[UUID]) -> dict[str, dict[str, Any]]:
         if not dlq_ids:
             return {}
         rows = await self._db.fetch(

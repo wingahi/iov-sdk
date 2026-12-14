@@ -83,9 +83,7 @@ class LifecycleService:
                 "旧 epoch 写入被拒绝",
                 details={"deviceId": str(device_id), "currentEpoch": int(device["epoch"]), "epoch": epoch},
             )
-        updated = await self._repo.update_status(
-            tenant_id, device_id, target, epoch=epoch, reason=reason
-        )
+        updated = await self._repo.update_status(tenant_id, device_id, target, epoch=epoch, reason=reason)
         if updated is None:
             raise AppError(ErrorCode.DEV_INVALID_STATE, "状态更新未命中")
         await self._audit.append(
@@ -109,23 +107,17 @@ class LifecycleService:
         target = "ACTIVE"
         if device["status"] == "ACTIVE":
             return device
-        return await self._transition(
-            tenant_id, device_id, target, epoch=epoch, reason="first_access", actor=actor
-        )
+        return await self._transition(tenant_id, device_id, target, epoch=epoch, reason="first_access", actor=actor)
 
     async def degrade(
         self, tenant_id: UUID, device_id: UUID, *, reason: str, epoch: int | None = None, actor: str = "system"
     ) -> dict[str, Any]:
-        return await self._transition(
-            tenant_id, device_id, "DEGRADED", epoch=epoch, reason=reason, actor=actor
-        )
+        return await self._transition(tenant_id, device_id, "DEGRADED", epoch=epoch, reason=reason, actor=actor)
 
     async def recover(
         self, tenant_id: UUID, device_id: UUID, *, epoch: int | None = None, actor: str = "system"
     ) -> dict[str, Any]:
-        return await self._transition(
-            tenant_id, device_id, "ACTIVE", epoch=epoch, reason="recovered", actor=actor
-        )
+        return await self._transition(tenant_id, device_id, "ACTIVE", epoch=epoch, reason="recovered", actor=actor)
 
     async def heartbeat(self, tenant_id: UUID, device_id: UUID) -> dict[str, Any]:
         device = await self._repo.get_device(tenant_id, device_id)
@@ -150,9 +142,7 @@ class LifecycleService:
             return None
         if not self.can_transition(device["status"], "OFFLINE"):
             return None
-        return await self._transition(
-            tenant_id, device_id, "OFFLINE", epoch=None, reason=reason, actor="system"
-        )
+        return await self._transition(tenant_id, device_id, "OFFLINE", epoch=None, reason=reason, actor="system")
 
     async def begin_migration(
         self, tenant_id: UUID, device_id: UUID, *, epoch: int, actor: str = "system"
@@ -175,9 +165,7 @@ class LifecycleService:
             tenant_id, device_id, target, epoch=epoch, reason=reason or "migration_complete", actor="system"
         )
 
-    async def rollback_migration(
-        self, tenant_id: UUID, device_id: UUID, *, epoch: int
-    ) -> dict[str, Any]:
+    async def rollback_migration(self, tenant_id: UUID, device_id: UUID, *, epoch: int) -> dict[str, Any]:
         return await self._transition(
             tenant_id, device_id, "OFFLINE", epoch=epoch, reason="migration_failed", actor="system"
         )
@@ -189,12 +177,8 @@ class LifecycleService:
             tenant_id, device_id, "RETIRED", epoch=None, reason=reason or "retired", actor=actor
         )
 
-    async def record_firmware(
-        self, tenant_id: UUID, device_id: UUID, firmware_version: str
-    ) -> dict[str, Any]:
-        updated = await self._repo.update_device(
-            tenant_id, device_id, {"firmware_version": firmware_version}
-        )
+    async def record_firmware(self, tenant_id: UUID, device_id: UUID, firmware_version: str) -> dict[str, Any]:
+        updated = await self._repo.update_device(tenant_id, device_id, {"firmware_version": firmware_version})
         if updated is None:
             raise AppError(ErrorCode.DEV_NOT_FOUND, details={"deviceId": str(device_id)})
         await self._audit.append(

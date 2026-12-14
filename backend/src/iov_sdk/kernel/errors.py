@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 
@@ -20,9 +20,7 @@ ERROR_SPECS: dict[str, ErrorSpec] = {
     "AUTH_CACHE_MISS": ErrorSpec(503, True, "local auth cache unavailable"),
     # 北向 AK/SK 凭证生命周期（《05》§1.18）
     "CREDENTIAL_NOT_FOUND": ErrorSpec(404, False, "api credential not found"),
-    "CREDENTIAL_INVALID_STATE": ErrorSpec(
-        409, False, "credential state does not allow this operation"
-    ),
+    "CREDENTIAL_INVALID_STATE": ErrorSpec(409, False, "credential state does not allow this operation"),
     "FORBIDDEN": ErrorSpec(403, False, "permission denied"),
     "TENANT_MISMATCH": ErrorSpec(403, False, "cross-tenant access denied"),
     "INVALID_ARGUMENT": ErrorSpec(400, False, "invalid argument"),
@@ -73,9 +71,7 @@ ERROR_SPECS: dict[str, ErrorSpec] = {
     "INBOUND_TIMESTAMP_INVALID": ErrorSpec(401, False, "inbound webhook timestamp invalid"),
     "INBOUND_REPLAY_DETECTED": ErrorSpec(401, False, "inbound webhook nonce replayed"),
     "INBOUND_IDEMPOTENCY_KEY_REQUIRED": ErrorSpec(400, False, "inbound idempotency key required"),
-    "INBOUND_IDEMPOTENCY_CONFLICT": ErrorSpec(
-        409, False, "idempotency key reused with different payload"
-    ),
+    "INBOUND_IDEMPOTENCY_CONFLICT": ErrorSpec(409, False, "idempotency key reused with different payload"),
     "INBOUND_PAYLOAD_INVALID": ErrorSpec(422, False, "inbound webhook payload invalid"),
     "INBOUND_PAYLOAD_TOO_LARGE": ErrorSpec(413, False, "inbound webhook payload too large"),
     "INBOUND_DELIVERY_NOT_FOUND": ErrorSpec(404, False, "inbound webhook delivery not found"),
@@ -90,7 +86,7 @@ ERROR_SPECS: dict[str, ErrorSpec] = {
 }
 
 
-class ErrorCode(str, Enum):
+class ErrorCode(StrEnum):
     AUTH_INVALID_TOKEN = "AUTH_INVALID_TOKEN"
     AUTH_CACHE_MISS = "AUTH_CACHE_MISS"
     CREDENTIAL_NOT_FOUND = "CREDENTIAL_NOT_FOUND"

@@ -91,9 +91,7 @@ class DiskSpool:
             )
             """
         )
-        self._conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_spool_order ON spool (priority DESC, ts ASC)"
-        )
+        self._conn.execute("CREATE INDEX IF NOT EXISTS idx_spool_order ON spool (priority DESC, ts ASC)")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_spool_device ON spool (device_id, ts ASC)")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_delivered_ts ON delivered (ts ASC)")
         self._conn.commit()
@@ -208,11 +206,10 @@ class DiskSpool:
                 "SELECT priority, COUNT(*), MIN(ts), MAX(attempts) FROM spool GROUP BY priority"
             ).fetchall()
             total = self.count_locked()
-        by_priority = {
-            str(row[0]): {"count": int(row[1]), "oldestTs": _iso(row[2])} for row in rows
-        }
+        by_priority = {str(row[0]): {"count": int(row[1]), "oldestTs": _iso(row[2])} for row in rows}
         return {
-            "count": total,            "usageRatio": round(self.usage_ratio(), 4),
+            "count": total,
+            "usageRatio": round(self.usage_ratio(), 4),
             "oldestTs": _iso(min((row[2] for row in rows), default=None)),
             "maxAttempts": max((int(row[3]) for row in rows), default=0),
             "byPriority": by_priority,
@@ -225,8 +222,7 @@ class DiskSpool:
     def get_alarm_state(self, code: str) -> dict[str, Any] | None:
         with self._lock:
             row = self._conn.execute(
-                "SELECT code, active, count, first_seen, last_seen, last_value "
-                "FROM alarm_state WHERE code=?",
+                "SELECT code, active, count, first_seen, last_seen, last_value FROM alarm_state WHERE code=?",
                 (code,),
             ).fetchone()
         if row is None:
@@ -294,6 +290,4 @@ class DiskSpool:
 def _iso(value: float | None) -> str | None:
     if value is None:
         return None
-    return datetime.fromtimestamp(value, tz=UTC).isoformat(timespec="milliseconds").replace(
-        "+00:00", "Z"
-    )
+    return datetime.fromtimestamp(value, tz=UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
