@@ -10,6 +10,9 @@
         --roles platform_admin --expires-hours 24
 
     python deploy/mint_token.py --env-file /path/to/other.env --roles readonly --expires-hours 1
+
+    # 由 compose 的 console-token 一次性服务调用：同时落盘到挂载目录
+    python deploy/mint_token.py --out-file /app/deploy/console.jwt
 """
 
 from __future__ import annotations
@@ -49,6 +52,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--tenant-id", default=DEFAULT_TENANT, help="租户 ID")
     parser.add_argument("--roles", default="platform_admin", help="角色列表，逗号分隔，如 platform_admin,readonly")
     parser.add_argument("--expires-hours", type=float, default=24.0, help="有效期（小时）")
+    parser.add_argument("--out-file", type=Path, default=None, help="可选：把 token 写入该文件")
     return parser.parse_args()
 
 
@@ -82,6 +86,9 @@ def main() -> None:
     exp_utc = dt.datetime.fromtimestamp(exp, dt.UTC)
     exp_local = exp_utc.astimezone()
 
+    print("=" * 72)
+    print(" 控制台 JWT（本地开发便利，仅用于联调；禁止用于生产）")
+    print("=" * 72)
     print(f"token={token}")
     print(f"sub={args.sub}")
     print(f"tenant_id={args.tenant_id}")
@@ -92,6 +99,13 @@ def main() -> None:
     print(f"expires_at_utc={exp_utc.isoformat()}")
     print(f"expires_at_local={exp_local.strftime('%Y-%m-%d %H:%M:%S %Z')}")
     print(f"expires_in_hours={args.expires_hours:g}")
+
+    if args.out_file is not None:
+        args.out_file.parent.mkdir(parents=True, exist_ok=True)
+        args.out_file.write_text(token + "\n", encoding="utf-8")
+        print(f"token_file={args.out_file.resolve()}")
+
+    print("=" * 72)
 
 
 if __name__ == "__main__":

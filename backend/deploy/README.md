@@ -17,6 +17,29 @@ docker compose exec -T backend python /app/deploy/verify.py
 
 访问地址：API `http://127.0.0.1:8081`（宿主 8080 被占用时使用 8081）；对象存储 S3 `http://127.0.0.1:9002`。
 
+## 控制台 JWT 自动签发（仅本地开发）
+
+`docker compose up -d` 会运行一次性服务 `console-token`：等待 `backend` 健康后，用后端镜像执行 `python /app/deploy/mint_token.py`，为 `demo-admin`（种子演示租户 `42f9192b-caad-568b-aae8-907381ff9729`、角色 `platform_admin`）签发 HS256 JWT，默认 24 小时有效。服务只签发、不自动登录，控制台仍需手动粘贴 token。
+
+```bash
+# 日志中 token= 单独一行，可直接截取
+docker compose logs --no-color console-token | sed -n 's/^.*token=//p' | head -1
+# 同时落盘到宿主机（已 gitignore）
+cat backend/deploy/console.jwt
+```
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `IOV_CONSOLE_TOKEN_ENABLED` | `true` | `false` 时不签发，仅打印提示并以退出码 0 结束 |
+| `IOV_CONSOLE_TOKEN_SUB` | `demo-admin` | token subject |
+| `IOV_CONSOLE_TOKEN_TENANT_ID` | `42f9192b-caad-568b-aae8-907381ff9729` | 租户 ID |
+| `IOV_CONSOLE_TOKEN_ROLES` | `platform_admin` | 角色，逗号分隔 |
+| `IOV_CONSOLE_TOKEN_EXPIRES_HOURS` | `24` | 有效期（小时） |
+
+关闭方式：`IOV_CONSOLE_TOKEN_ENABLED=false docker compose up -d`，或写入项目根 `.env` 后重新 `up -d`。
+
+> 安全提示：token 持有 `platform_admin` 权限，使用演示密钥签发，仅供本地开发便利；生产部署必须关闭，并接入企业 IdP。
+
 ## JWT 验签配置
 
 验签支持两种模式，通过 `IOV_JWT_VERIFY_MODE` 切换，默认 `auto` 保持既有链路：

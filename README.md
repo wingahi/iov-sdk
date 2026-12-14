@@ -99,6 +99,7 @@ flowchart TB
 | `objectstore` | SeaweedFS | 9002（S3）、9003（Master） | 原始报文、归档、导出 |
 | `crl-sync` | redis:7-alpine | — | 每 5 分钟刷新 CRL 时间戳 |
 | `bootstrap` | 后端镜像 | — | 一次性建表、建 Topic/Bucket、写种子数据 |
+| `console-token` | 后端镜像 | — | 一次性签发本地控制台 JWT（默认开启，`IOV_CONSOLE_TOKEN_ENABLED=false` 关闭） |
 | `backend` | 后端镜像 | 8081 → 8080 | FastAPI 平台核心 |
 | `frontend` | 前端镜像（Nginx） | 8088 → 80 | Vue 控制台静态托管，并同源反代 `/v1` 等端点 |
 
@@ -113,6 +114,21 @@ docker compose exec -T backend python /app/deploy/verify.py
 ```
 
 控制台地址为 `http://127.0.0.1:8088`（history 路由，刷新 `/ops` 等子路由不会 404）；浏览器只需访问该端口，`/v1`、`/healthz`、`/readyz`、`/metrics` 由同一 Nginx 反代到容器内 `backend:8080`，因此不存在跨域问题。
+
+### 控制台 JWT（本地开发自动签发）
+
+`docker compose up -d` 会额外运行一次性服务 `console-token`：等 `backend` 健康后调用 [mint_token.py](backend/deploy/mint_token.py)，为 `demo-admin`（种子演示租户 `42f9192b-caad-568b-aae8-907381ff9729`、角色 `platform_admin`）签发 HS256 JWT，默认有效期 24 小时。该服务**只签发、不自动登录**，控制台仍需手动粘贴 token，前端与登录逻辑不受影响。
+
+```bash
+# 从服务日志取 token（显著分隔格式，token= 为独立一行）
+docker compose logs --no-color console-token | sed -n 's/^.*token=//p' | head -1
+# 或直接读取宿主机文件（已加入 .gitignore）
+cat backend/deploy/console.jwt
+```
+
+关闭方式：启动前设置 `IOV_CONSOLE_TOKEN_ENABLED=false`（可写入项目根 `.env`，或 `IOV_CONSOLE_TOKEN_ENABLED=false docker compose up -d`），服务会打印一行提示后以退出码 0 结束，不影响其他服务。可选参数：`IOV_CONSOLE_TOKEN_SUB`、`IOV_CONSOLE_TOKEN_TENANT_ID`、`IOV_CONSOLE_TOKEN_ROLES`、`IOV_CONSOLE_TOKEN_EXPIRES_HOURS`。
+
+> 安全提示：该 token 持有 `platform_admin` 权限，使用 `backend/deploy/iov.env` 中的演示密钥签发，仅供本地开发便利。生产部署必须设置 `IOV_CONSOLE_TOKEN_ENABLED=false`，并改用企业 IdP 签发 token。
 
 `backend/deploy/iov.env` 不入库，缺失会导致 Compose 启动失败。默认 `IOV_STRICT_STARTUP=true`：数据库、Redis、Kafka、ClickHouse、S3、对象存储密钥、审计/配置/驱动签名密钥、JWT 验签材料、`cell_id`、`region` 任一缺失都会拒绝启动。完整变量见 [iov.env.example](backend/deploy/iov.env.example)，分层样例见 [app.example.yaml](backend/config/app.example.yaml)。
 
@@ -148,7 +164,7 @@ docker compose exec -T backend python /app/deploy/verify.py
 | --- | --- | --- | --- |
 | `backend/deploy/seed.py` | 幂等建表、建 Topic/Bucket、写演示数据 | 由 `bootstrap` 执行；可 `docker compose run --rm bootstrap` 重跑 | 可用 |
 | `backend/deploy/verify.py` | 接口、分页、CH/Kafka/S3、审计链、JWT 双模式校验 | `docker compose exec -T backend python /app/deploy/verify.py` | 可用 |
-| `backend/deploy/mint_token.py` | 签发本地 HS256 JWT | 容器内 `python /app/deploy/mint_token.py --tenant-id <uuid> --roles platform_admin` | 可用 |
+| `backend/deploy/mint_token.py` | 签发本地 HS256 JWT（也可加 `--out-file` 落盘） | 容器内 `python /app/deploy/mint_token.py --tenant-id <uuid> --roles platform_admin`；Compose 启动时由 `console-token` 自动执行 | 可用 |
 | `tests/e2e/run_e2e.py` | 131 条端到端接口/运行时用例 | `python3 tests/e2e/run_e2e.py --json-report /tmp/e2e.json` | 可用 |
 | `modules/testkit/replay.py` | 映射回放与一致性断言 | 作为 Python 库调用 | 仅库 |
 | `backend/migrations/*.sql` | PostgreSQL/ClickHouse DDL | 由 `seed.py` 应用 | 可用 |
@@ -370,12 +386,14 @@ cp backend/deploy/iov.env.example backend/deploy/iov.env
 docker compose up -d --build
 curl -s http://127.0.0.1:8081/readyz
 
-# 2. 签发本地管理员 JWT
-TOKEN=$(docker compose exec -T backend python /app/deploy/mint_token.py \
-  --sub demo-admin \
-  --tenant-id 42f9192b-caad-568b-aae8-907381ff9729 \
-  --roles platform_admin \
-  | sed -n 's/^token=//p')
+# 2. 获取本地管理员 JWT（compose 启动时已由 console-token 自动签发）
+TOKEN=$(cat backend/deploy/console.jwt)
+# 需要重签时手动执行：
+# TOKEN=$(docker compose exec -T backend python /app/deploy/mint_token.py \
+#   --sub demo-admin \
+#   --tenant-id 42f9192b-caad-568b-aae8-907381ff9729 \
+#   --roles platform_admin \
+#   | sed -n 's/^token=//p')
 
 # 3. 查看连接寻址
 curl -s "http://127.0.0.1:8081/v1/connection/address?protocol=mqtt5&deviceId=c9b41bee-c5ff-55ff-b353-3d07aaa29dac"

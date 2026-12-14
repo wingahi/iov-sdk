@@ -160,6 +160,35 @@ services:
         condition: service_started
     restart: "no"
 
+  # 本地开发便利：每次启动自动签发控制台 JWT（只签发、不自动登录前端）
+  # 关闭方式：启动前设置 IOV_CONSOLE_TOKEN_ENABLED=false（或写入项目根 .env）
+  # 注意：token 持有 platform_admin 权限，仅用于本地联调，生产部署必须关闭
+  console-token:
+    <<: *backend
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ "$$IOV_CONSOLE_TOKEN_ENABLED" = "false" ]; then
+          echo "[console-token] 已通过 IOV_CONSOLE_TOKEN_ENABLED=false 关闭"
+          exit 0
+        fi
+        exec python /app/deploy/mint_token.py \
+          --sub "$$IOV_CONSOLE_TOKEN_SUB" \
+          --tenant-id "$$IOV_CONSOLE_TOKEN_TENANT_ID" \
+          --roles "$$IOV_CONSOLE_TOKEN_ROLES" \
+          --expires-hours "$$IOV_CONSOLE_TOKEN_EXPIRES_HOURS" \
+          --out-file /app/deploy/console.jwt
+    environment:
+      IOV_CONSOLE_TOKEN_ENABLED: "${IOV_CONSOLE_TOKEN_ENABLED:-true}"
+      IOV_CONSOLE_TOKEN_SUB: "${IOV_CONSOLE_TOKEN_SUB:-demo-admin}"
+      IOV_CONSOLE_TOKEN_TENANT_ID: "${IOV_CONSOLE_TOKEN_TENANT_ID:-42f9192b-caad-568b-aae8-907381ff9729}"
+      IOV_CONSOLE_TOKEN_ROLES: "${IOV_CONSOLE_TOKEN_ROLES:-platform_admin}"
+      IOV_CONSOLE_TOKEN_EXPIRES_HOURS: "${IOV_CONSOLE_TOKEN_EXPIRES_HOURS:-24}"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: "no"
+
   backend:
     <<: *backend
     depends_on:

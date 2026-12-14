@@ -1,0 +1,2 @@
+# 本地签发的控制台 JWT 不进入镜像
+deploy/console.jwt

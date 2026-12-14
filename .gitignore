@@ -9,6 +9,9 @@
 *.env
 !*.env.example
 backend/deploy/iov.env
+# 本地自动签发的控制台 JWT（仅在本地开发使用，不入库）
+backend/deploy/console.jwt
+.console-token
 # 本地生成的设备 CA 私钥/证书，不入库
 backend/deploy/certs/
 
