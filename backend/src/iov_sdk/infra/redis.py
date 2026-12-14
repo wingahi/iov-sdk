@@ -50,13 +50,15 @@ class RedisStore:
             await self._client.aclose()
             self._client = None
 
-    async def rate_limit(self, key: str, limit: int, window_s: int) -> tuple[bool, int]:
+    async def rate_limit(
+        self, key: str, limit: int, window_s: int, amount: int = 1
+    ) -> tuple[bool, int]:
         """固定窗口计数；返回 (是否放行, 建议 Retry-After 秒)。"""
         if limit <= 0:
             return True, 0
         try:
             async with self.client.pipeline(transaction=True) as pipe:
-                pipe.incr(key)
+                pipe.incr(key, amount=max(1, int(amount)))
                 pipe.expire(key, window_s, nx=True)
                 current, _ = await pipe.execute()
         except (RedisError, OSError) as exc:
@@ -64,6 +66,19 @@ class RedisStore:
         if int(current) > limit:
             return False, window_s
         return True, 0
+
+    async def set_nx(self, key: str, value: str, ttl_s: int) -> bool:
+        """SET NX EX：返回 True 表示首次占位成功。"""
+        try:
+            return bool(await self.client.set(key, value, ex=ttl_s, nx=True))
+        except (RedisError, OSError) as exc:
+            raise DependencyUnavailable("redis", str(exc)) from exc
+
+    async def delete(self, key: str) -> None:
+        try:
+            await self.client.delete(key)
+        except (RedisError, OSError) as exc:
+            raise DependencyUnavailable("redis", str(exc)) from exc
 
     async def get_json(self, key: str) -> Any | None:
         try:
@@ -103,6 +118,16 @@ class RedisStore:
     async def is_denied(self, fingerprint: str) -> bool:
         try:
             return bool(await self.client.sismember("auth:deny_list", fingerprint))
+        except (RedisError, OSError) as exc:
+            raise DependencyUnavailable("redis", str(exc)) from exc
+
+    async def add_denied(self, fingerprint: str, ttl_s: int) -> None:
+        """紧急吊销写入 deny list；TTL 覆盖证书剩余有效期，避免无限增长。"""
+        try:
+            async with self.client.pipeline(transaction=True) as pipe:
+                pipe.sadd("auth:deny_list", fingerprint)
+                pipe.expire("auth:deny_list", ttl_s)
+                await pipe.execute()
         except (RedisError, OSError) as exc:
             raise DependencyUnavailable("redis", str(exc)) from exc
 

@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-import time
 from typing import Any
 from uuid import UUID
 
 from fastapi import Depends, Request
 
 from iov_sdk.api.container import Container
-from iov_sdk.kernel import Principal, Role, actor_ctx, page_size, tenant_id_ctx
+from iov_sdk.kernel import Principal, Role, page_size
 from iov_sdk.kernel.errors import AppError, ErrorCode
+from iov_sdk.modules.iam.auth import credentials_from
 from iov_sdk.modules.iam.rbac import RBAC
 
 
@@ -23,42 +23,14 @@ def get_container(request: Request) -> Container:
 
 async def current_principal(request: Request) -> Principal:
     container = get_container(request)
-    authorization = request.headers.get("authorization", "")
-    if authorization.lower().startswith("bearer "):
-        principal = await container.tokens.verify(authorization[7:].strip())
-    elif request.headers.get("x-access-key"):
-        body = await request.body()
-        principal = await container.credentials.verify(
-            access_key=request.headers.get("x-access-key", ""),
-            signature=request.headers.get("x-signature", ""),
-            method=request.method,
-            path=request.url.path,
-            timestamp=request.headers.get("x-timestamp", ""),
-            nonce=request.headers.get("x-nonce", ""),
-            body=body,
-        )
-    else:
-        raise AppError(ErrorCode.AUTH_INVALID_TOKEN, "缺少认证信息")
-    try:
-        tenant_uuid = UUID(principal.tenant_id)
-    except ValueError as exc:
-        raise AppError(ErrorCode.AUTH_INVALID_TOKEN, "token tenantId 非法") from exc
-    tenant = await container.tenants.assert_active(tenant_uuid)
-    quotas = tenant.get("quotas") or {}
-    qps = int(quotas.get("qps", container.settings.default_qps_quota))
-    allowed, retry_after = await container.redis.rate_limit(
-        f"quota:qps:{principal.tenant_id}:{int(time.time())}", qps, 1
+    headers = {key.lower(): value for key, value in request.headers.items()}
+    creds = credentials_from(headers, request.query_params)
+    return await container.auth.authenticate(
+        creds,
+        method=request.method,
+        path=request.url.path,
+        body=await request.body(),
     )
-    if not allowed:
-        raise AppError(
-            ErrorCode.TENANT_QUOTA_EXCEEDED,
-            "租户 QPS 配额已用尽",
-            details={"qps": qps},
-            headers={"Retry-After": str(retry_after or 1)},
-        )
-    tenant_id_ctx.set(principal.tenant_id)
-    actor_ctx.set(principal.subject)
-    return principal
 
 
 async def tenant_scope(

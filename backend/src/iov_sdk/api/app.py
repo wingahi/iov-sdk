@@ -9,7 +9,22 @@ from fastapi import FastAPI, Request
 
 from iov_sdk.api.container import build_container
 from iov_sdk.api.errors import register_error_handlers
-from iov_sdk.api.routers import admin, catalog, governance, runtime, system
+from iov_sdk.api.routers import (
+    admin,
+    catalog,
+    certificates,
+    command_reply,
+    credentials,
+    device_access,
+    edge,
+    gateway,
+    governance,
+    inbound,
+    ingest,
+    runtime,
+    streams,
+    system,
+)
 from iov_sdk.kernel import request_id_ctx, uuid7_str
 from iov_sdk.modules.observability.logging import configure_logging
 from iov_sdk.modules.observability.tracing import current_traceparent, trace_id_from
@@ -55,8 +70,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(system.router)
     app.include_router(catalog.router)
     app.include_router(runtime.router)
+    app.include_router(inbound.router)
     app.include_router(governance.router)
+    app.include_router(gateway.router)
     app.include_router(admin.router)
+    app.include_router(certificates.router)
+    app.include_router(credentials.router)
+    app.include_router(device_access.router)
+    app.include_router(ingest.router)
+    app.include_router(command_reply.router)
+    app.include_router(edge.router)
+    app.include_router(streams.router)
     return app
 
 

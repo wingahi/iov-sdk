@@ -21,13 +21,24 @@ async def healthz() -> dict[str, str]:
 
 @router.get("/readyz")
 async def readyz(container: Container = Depends(get_container)) -> dict[str, Any]:
+    consumer = container.raw_consumer.status()
+    # 运行时开关已开启但消费者任务不存活时，就绪状态降级，避免“开关打开但无人消费”。
+    degraded = bool(consumer["enabled"]) and not bool(consumer["running"])
     return {
-        "status": "ready",
+        "status": "degraded" if degraded else "ready",
         "cellId": container.settings.cell_id,
         "region": container.settings.region,
         "degradeLevel": container.degrade.state.level.value,
         "routingTableVersion": container.routing.table.version,
         "routingCacheAgeSeconds": round(container.routing.age_s, 1),
+        "rawConsumer": {
+            "enabled": consumer["enabled"],
+            "running": consumer["running"],
+            "ready": consumer["ready"],
+            "lag": consumer["lag"],
+            "processingRate": consumer["processing_rate"],
+            "errorRate": consumer["error_rate"],
+        },
     }
 
 

@@ -8,9 +8,20 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from iov_sdk.contracts.catalog import ImportTaskOut
+from iov_sdk.contracts.catalog import DeviceLifecycleOut, ImportTaskOut
+from iov_sdk.contracts.certificates import (
+    CertificateIssueOut,
+    CertificateOut,
+    CertificateRotateOut,
+)
+from iov_sdk.contracts.credentials import (
+    CredentialIssueOut,
+    CredentialOut,
+    CredentialRotateOut,
+)
 from iov_sdk.contracts.governance import (
     AuditOut,
+    ConfigDeliveryOut,
     ConfigOut,
     DriverOut,
     MappingOut,
@@ -18,7 +29,18 @@ from iov_sdk.contracts.governance import (
     SubscriptionOut,
     TenantOut,
 )
-from iov_sdk.contracts.runtime import AlarmOut, CommandOut, EventEnvelope
+from iov_sdk.contracts.runtime import (
+    AlarmOut,
+    CommandOut,
+    CommandReplyOut,
+    DlqEntryOut,
+    EventEnvelope,
+    InboundWebhookDeliveryOut,
+    InboundWebhookOut,
+)
+from iov_sdk.modules.stream.inbound import inbound_endpoint
+
+from iov_sdk.modules.iam.credentials import credential_status
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -26,6 +48,39 @@ T = TypeVar("T", bound=BaseModel)
 def to_model(model: type[T], row: dict[str, Any]) -> T:
     fields = set(model.model_fields)
     return model.model_validate({key: value for key, value in row.items() if key in fields})
+
+
+def credential_out(row: dict[str, Any]) -> CredentialOut:
+    return CredentialOut(
+        access_key=row["access_key"],
+        tenant_id=row["tenant_id"],
+        actor=row["actor"],
+        description=row.get("description"),
+        roles=list(row.get("roles") or []),
+        scopes=list(row.get("scopes") or []),
+        status=credential_status(row),
+        expires_at=row.get("expires_at"),
+        disabled_at=row.get("disabled_at"),
+        rotated_at=row.get("rotated_at"),
+        replaced_by=row.get("replaced_by"),
+        revoked_at=row.get("revoked_at"),
+        created_at=row["created_at"],
+    )
+
+
+def credential_issue_out(row: dict[str, Any], secret_key: str) -> CredentialIssueOut:
+    return CredentialIssueOut(
+        **credential_out(row).model_dump(), secret_key=secret_key
+    )
+
+
+def credential_rotate_out(
+    row: dict[str, Any], previous: dict[str, Any], secret_key: str
+) -> CredentialRotateOut:
+    return CredentialRotateOut(
+        **credential_issue_out(row, secret_key).model_dump(),
+        previous=credential_out(previous),
+    )
 
 
 def model_out(row: dict[str, Any]) -> ModelOut:
@@ -85,6 +140,82 @@ def config_out(row: dict[str, Any]) -> ConfigOut:
         signature=row["signature"],
         created_at=row["created_at"],
         published_at=row.get("published_at"),
+    )
+
+
+def lifecycle_out(row: dict[str, Any]) -> DeviceLifecycleOut:
+    return DeviceLifecycleOut(
+        device_id=row["device_id"],
+        status=row["status"],
+        last_heartbeat_at=row.get("last_heartbeat_at"),
+        heartbeat_interval_s=int(row.get("heartbeat_interval_s") or 60),
+        activated_at=row.get("activated_at"),
+        cell_id=row["cell_id"],
+        epoch=int(row.get("epoch", 0)),
+        server_time=datetime.now(UTC),
+    )
+
+
+def certificate_out(row: dict[str, Any]) -> CertificateOut:
+    return CertificateOut(
+        cert_id=row["cert_id"],
+        tenant_id=row["tenant_id"],
+        device_id=row["device_id"],
+        serial_number=row["serial_number"],
+        fingerprint_sha256=row["fingerprint_sha256"],
+        subject_cn=row["subject_cn"],
+        status=row["status"],
+        not_before=row["not_before"],
+        not_after=row["not_after"],
+        retained_until=row.get("retained_until"),
+        replaced_by=row.get("replaced_by"),
+        issued_at=row["issued_at"],
+        revoked_at=row.get("revoked_at"),
+        revoke_reason=row.get("revoke_reason"),
+        certificate_pem=row["cert_pem"],
+    )
+
+
+def certificate_issue_out(
+    row: dict[str, Any], *, chain_pem: str, private_key_pem: str | None
+) -> CertificateIssueOut:
+    base = certificate_out(row)
+    return CertificateIssueOut(
+        **base.model_dump(),
+        chain_pem=chain_pem,
+        private_key_pem=private_key_pem,
+    )
+
+
+def certificate_rotate_out(
+    row: dict[str, Any],
+    previous: dict[str, Any],
+    *,
+    chain_pem: str,
+    private_key_pem: str | None,
+) -> CertificateRotateOut:
+    base = certificate_issue_out(row, chain_pem=chain_pem, private_key_pem=private_key_pem)
+    return CertificateRotateOut(
+        **base.model_dump(),
+        previous=certificate_out(previous),
+    )
+
+
+def config_delivery_out(
+    config: dict[str, Any], delivery: dict[str, Any]
+) -> ConfigDeliveryOut:
+    return ConfigDeliveryOut(
+        delivery_id=delivery["delivery_id"],
+        target_type=delivery["target_type"],
+        target_id=delivery["target_id"],
+        version_id=config["version_id"],
+        version=config["version"],
+        revision=int(config["revision"]),
+        scope=config["scope"],
+        payload=config["payload"],
+        status=config["status"],
+        signature=config["signature"],
+        delivered_at=delivery["delivered_at"],
     )
 
 
@@ -158,6 +289,26 @@ def alarm_out(row: dict[str, Any]) -> AlarmOut:
     )
 
 
+def dlq_entry_out(row: dict[str, Any]) -> DlqEntryOut:
+    return DlqEntryOut(
+        dlq_id=_uuid(row["dlq_id"]),
+        tenant_id=_uuid(row["tenant_id"]),
+        device_id=_optional_uuid(row.get("device_id")),
+        subscription_id=_optional_uuid(row.get("subscription_id")),
+        event_id=_optional_uuid(row.get("event_id")),
+        target_type=row.get("target_type") or "",
+        raw_ref=row.get("raw_ref") or "",
+        reason=row.get("reason") or "",
+        detail=row.get("detail") or "",
+        retry_count=int(row.get("retry_count") or 0),
+        max_retry=int(row.get("max_retry") or 0),
+        status=row.get("status") or "PENDING",
+        replay_count=int(row.get("replay_count") or 0),
+        replayed_at=_optional_dt(row.get("replayed_at")),
+        ts=_dt(row.get("ts")),
+    )
+
+
 def command_out(row: dict[str, Any]) -> CommandOut:
     return CommandOut(
         command_id=row["command_id"],
@@ -178,6 +329,27 @@ def command_out(row: dict[str, Any]) -> CommandOut:
     )
 
 
+def command_reply_out(
+    row: dict[str, Any],
+    *,
+    reply_state: str,
+    late_reply: bool,
+    duplicate: bool,
+    received_at: datetime,
+) -> CommandReplyOut:
+    return CommandReplyOut(
+        command_id=row["command_id"],
+        tenant_id=row["tenant_id"],
+        device_id=row["device_id"],
+        state=row["state"],
+        reply_state=reply_state,
+        idempotency_key=row.get("idempotency_key"),
+        late_reply=late_reply,
+        duplicate=duplicate,
+        received_at=received_at,
+    )
+
+
 def subscription_out(row: dict[str, Any]) -> SubscriptionOut:
     return SubscriptionOut(
         subscription_id=row["subscription_id"],
@@ -190,8 +362,7 @@ def subscription_out(row: dict[str, Any]) -> SubscriptionOut:
     )
 
 
-def import_task_out(row: dict[str, Any]) -> ImportTaskOut:
-    return ImportTaskOut(
+def import_task_out(row: dict[str, Any]) -> ImportTaskOut:    return ImportTaskOut(
         task_id=row["task_id"],
         status=row["status"],
         total=int(row.get("total", 0)),
@@ -203,12 +374,57 @@ def import_task_out(row: dict[str, Any]) -> ImportTaskOut:
     )
 
 
+def inbound_webhook_out(row: dict[str, Any]) -> InboundWebhookOut:
+    return InboundWebhookOut(
+        webhook_id=_uuid(row["webhook_id"]),
+        tenant_id=_uuid(row["tenant_id"]),
+        name=row["name"],
+        description=row.get("description") or "",
+        status=row["status"],
+        clock_skew_s=int(row.get("clock_skew_s") or 300),
+        endpoint=inbound_endpoint(_uuid(row["webhook_id"])),
+        last_received_at=_optional_dt(row.get("last_received_at")),
+        created_at=_dt(row.get("created_at")),
+        updated_at=_dt(row.get("updated_at")),
+    )
+
+
+def inbound_delivery_out(row: dict[str, Any]) -> InboundWebhookDeliveryOut:
+    return InboundWebhookDeliveryOut(
+        delivery_id=_uuid(row["delivery_id"]),
+        tenant_id=_uuid(row["tenant_id"]),
+        webhook_id=_uuid(row["webhook_id"]),
+        idempotency_key=row["idempotency_key"],
+        status=row["status"],
+        event_type=row["event_type"],
+        payload=row.get("payload") or {},
+        result=row.get("result") or {},
+        duplicate=bool(row.get("duplicate")),
+        received_at=_dt(row.get("received_at")),
+        processed_at=_optional_dt(row.get("processed_at")),
+    )
+
+
 def dump(model: BaseModel) -> dict[str, Any]:
     return model.model_dump(by_alias=True, mode="json")
 
 
 def _uuid(value: Any) -> UUID:
     return value if isinstance(value, UUID) else UUID(str(value))
+
+
+def _optional_uuid(value: Any) -> UUID | None:
+    if not value:
+        return None
+    try:
+        parsed = value if isinstance(value, UUID) else UUID(str(value))
+    except ValueError:
+        return None
+    return None if parsed.int == 0 else parsed
+
+
+def _optional_dt(value: Any) -> datetime | None:
+    return _dt(value) if value else None
 
 
 def _dt(value: Any) -> datetime:

@@ -19,30 +19,59 @@ from iov_sdk.infra.repo import (
     AuditRepository,
     CellRepository,
     CommandRepository,
+    ConfigDeliveryRepository,
     ConfigVersionRepository,
+    DeviceCertificateRepository,
+    DeviceIngestRepository,
     DeviceRegistryRepository,
     DriverRepository,
+    EdgeAgentRepository,
+    EventDlqReplayRepository,
     ExportTaskRepository,
+    GatewayRepository,
+    InboundWebhookRepository,
     MappingRepository,
     MaskingPolicyRepository,
     ModelDefinitionRepository,
     PendingGovernanceRepository,
     ReplayTaskRepository,
     SubscriptionRepository,
+    TenantConsumptionPolicyRepository,
     TenantRepository,
 )
 from iov_sdk.modules.command import CommandService
 from iov_sdk.modules.config_service import ConfigService
 from iov_sdk.modules.data import DataService, ExportService, QueryRouter
-from iov_sdk.modules.driver import DriverService
-from iov_sdk.modules.iam import AuditService, CredentialService, TokenVerifier
+from iov_sdk.modules.driver import DriverRuntimeService, DriverService
+from iov_sdk.modules.edge.service import EdgeService
+from iov_sdk.modules.gateway import GatewayService
+from iov_sdk.modules.iam import (
+    AuditService,
+    CertificateAuthority,
+    CredentialService,
+    DeviceAccessService,
+    DeviceCertificateService,
+    RequestAuthenticator,
+    TokenVerifier,
+)
+from iov_sdk.modules.ingest import DeviceIngestService, MqttIngestBridge
 from iov_sdk.modules.lifecycle import LifecycleService
 from iov_sdk.modules.mapping import MappingService
 from iov_sdk.modules.model_service import ModelService
 from iov_sdk.modules.observability import AlertNotifier
 from iov_sdk.modules.observability.metrics import METRICS
 from iov_sdk.modules.registry import RegistryService
-from iov_sdk.modules.stream import EventService, StreamNormalizer
+from iov_sdk.modules.stream import (
+    ConsumerMonitor,
+    EventService,
+    NorthboundChannelHub,
+    NorthboundGrpcServer,
+    NorthboundMqttPublisher,
+    RawConsumerController,
+    StreamNormalizer,
+    TenantConsumptionPolicyService,
+)
+from iov_sdk.modules.stream.inbound import InboundWebhookService
 from iov_sdk.modules.tenant_service import TenantService
 from iov_sdk.reliability import (
     ConnectionAddressing,
@@ -72,6 +101,7 @@ class Container:
     pending_repo: PendingGovernanceRepository
     driver_repo: DriverRepository
     config_repo: ConfigVersionRepository
+    config_delivery_repo: ConfigDeliveryRepository
     subscription_repo: SubscriptionRepository
     masking_repo: MaskingPolicyRepository
     cell_repo: CellRepository
@@ -80,7 +110,14 @@ class Container:
     command_repo: CommandRepository
     export_repo: ExportTaskRepository
     replay_repo: ReplayTaskRepository
+    dlq_replay_repo: EventDlqReplayRepository
     audit_repo: AuditRepository
+    cert_repo: DeviceCertificateRepository
+    edge_repo: EdgeAgentRepository
+    ingest_repo: DeviceIngestRepository
+    gateway_repo: GatewayRepository
+    inbound_webhook_repo: InboundWebhookRepository
+    consumption_policy_repo: TenantConsumptionPolicyRepository
 
     routing: RoutingService
     degrade: DegradationManager
@@ -94,14 +131,28 @@ class Container:
     models: ModelService
     mapping: MappingService
     driver: DriverService
+    driver_runtime: DriverRuntimeService
     command: CommandService
     events: EventService
+    northbound_mqtt: NorthboundMqttPublisher
+    channel_hub: NorthboundChannelHub
+    grpc_server: NorthboundGrpcServer | None
     normalizer: StreamNormalizer
+    raw_policy: TenantConsumptionPolicyService
+    raw_consumer: RawConsumerController
     data: DataService
     exports: ExportService
     config: ConfigService
+    auth: RequestAuthenticator
     tokens: TokenVerifier
     credentials: CredentialService
+    certificates: DeviceCertificateService
+    device_access: DeviceAccessService
+    edge: EdgeService
+    ingest: DeviceIngestService
+    mqtt_bridge: MqttIngestBridge
+    gateways: GatewayService
+    inbound_webhooks: InboundWebhookService
     audit: AuditService
     notifier: AlertNotifier
 
@@ -116,18 +167,26 @@ class Container:
         await self.clickhouse.ping()
         await self.bootstrap_cell()
         await self.refresh_routing()
+        await self.driver_runtime.startup()
         await self.audit.start()
         # CRL 更新时间必须由真实同步任务写入，启动时不得伪造“已刷新”。
         if self.settings.run_background_tasks:
             self.start_background()
-        if self.settings.run_consumers:
-            self._tasks.append(
-                asyncio.create_task(self.normalizer.run(self._stop), name="normalizer")
-            )
+        # 原始报文消费：运行时开关优先，未显式设置时回落到 IOV_RUN_CONSUMERS。
+        await self.raw_consumer.restore()
+        if self.settings.northbound_grpc_enabled:
+            self.grpc_server = NorthboundGrpcServer(self.settings, self.auth, self.channel_hub)
+            await self.grpc_server.start()
+        await self.mqtt_bridge.start()
+        await self.gateways.resume()
         logger.info("iov-sdk 启动完成 cell=%s region=%s", self.settings.cell_id, self.settings.region)
 
     async def shutdown(self) -> None:
         self._stop.set()
+        if self.grpc_server is not None:
+            await self.grpc_server.stop()
+            self.grpc_server = None
+        await self.raw_consumer.shutdown()
         for task in self._tasks:
             task.cancel()
         for task in self._tasks:
@@ -135,7 +194,11 @@ class Container:
                 await task
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
+        await self.driver_runtime.shutdown()
         await self.audit.stop()
+        await self.gateways.shutdown()
+        await self.mqtt_bridge.stop()
+        await self.events.close()
         await self.producer.stop()
         await self.redis.close()
         await self.db.close()
@@ -231,6 +294,7 @@ def build_container(settings: Settings) -> Container:
     pending_repo = PendingGovernanceRepository(db)
     driver_repo = DriverRepository(db)
     config_repo = ConfigVersionRepository(db)
+    config_delivery_repo = ConfigDeliveryRepository(db)
     subscription_repo = SubscriptionRepository(db)
     masking_repo = MaskingPolicyRepository(db)
     cell_repo = CellRepository(db)
@@ -239,7 +303,14 @@ def build_container(settings: Settings) -> Container:
     command_repo = CommandRepository(db)
     export_repo = ExportTaskRepository(db)
     replay_repo = ReplayTaskRepository(db)
+    dlq_replay_repo = EventDlqReplayRepository(db)
     audit_repo = AuditRepository(db, settings.audit_hmac_key)
+    cert_repo = DeviceCertificateRepository(db)
+    edge_repo = EdgeAgentRepository(db)
+    ingest_repo = DeviceIngestRepository(db)
+    gateway_repo = GatewayRepository(db)
+    inbound_webhook_repo = InboundWebhookRepository(db)
+    consumption_policy_repo = TenantConsumptionPolicyRepository(db)
 
     routing = RoutingService(max_staleness_s=settings.routing_max_staleness_s)
     degrade = DegradationManager()
@@ -281,8 +352,40 @@ def build_container(settings: Settings) -> Container:
     mapping = MappingService(mapping_repo, model_repo, pending_repo, audit_repo)
     driver = DriverService(driver_repo, audit_repo, settings)
     command = CommandService(command_repo, registry_repo, audit_repo, settings, producer)
-    events = EventService(clickhouse, subscription_repo, audit_repo, producer)
-    normalizer = StreamNormalizer(registry_repo, model_repo, mapping, events, producer, settings)
+    northbound_mqtt = NorthboundMqttPublisher(settings)
+    events = EventService(
+        clickhouse,
+        subscription_repo,
+        audit_repo,
+        registry_repo,
+        northbound_mqtt,
+        webhook_timeout_s=settings.northbound_webhook_timeout_s,
+        mqtt_max_attempts=settings.northbound_mqtt_max_attempts,
+        mqtt_retry_backoff_s=settings.northbound_mqtt_retry_backoff_s,
+        webhook_max_attempts=settings.northbound_webhook_max_attempts,
+        webhook_retry_backoff_s=settings.northbound_webhook_retry_backoff_s,
+        dlq_replays=dlq_replay_repo,
+        dlq_replay_batch_limit=settings.northbound_dlq_replay_batch_limit,
+    )
+    channel_hub = NorthboundChannelHub(settings, registry_repo)
+    raw_policy = TenantConsumptionPolicyService(
+        consumption_policy_repo, cache_ttl_s=settings.raw_policy_cache_s
+    )
+    consumer_monitor = ConsumerMonitor()
+    normalizer = StreamNormalizer(
+        registry_repo,
+        model_repo,
+        mapping,
+        events,
+        producer,
+        settings,
+        channel_hub,
+        store=store,
+        redis=redis,
+        policies=raw_policy,
+        monitor=consumer_monitor,
+    )
+    raw_consumer = RawConsumerController(normalizer, settings, redis, consumer_monitor)
 
     def cell_for_device(device_id: Any) -> str | None:
         try:
@@ -300,10 +403,37 @@ def build_container(settings: Settings) -> Container:
     exports = ExportService(
         settings, export_repo, clickhouse, store, registry_repo, tenant_repo, masking_repo, audit_repo
     )
-    config = ConfigService(config_repo, audit_repo, settings)
+    config = ConfigService(config_repo, config_delivery_repo, audit_repo, settings)
     tokens = TokenVerifier(settings, redis)
-    credentials = CredentialService(credential_repo, redis, settings)
-    notifier = AlertNotifier()
+    credentials = CredentialService(credential_repo, redis, settings, audit_repo)
+    auth = RequestAuthenticator(tokens, credentials, tenants, redis, settings)
+    device_ca = CertificateAuthority.from_settings(settings)
+    certificates = DeviceCertificateService(
+        device_ca, cert_repo, registry_repo, audit_repo, redis, settings
+    )
+    device_access = DeviceAccessService(
+        device_ca, cert_repo, registry_repo, tenants, redis, settings
+    )
+    edge = EdgeService(edge_repo, registry_repo, model_repo, mapping, events, audit_repo, settings)
+    ingest = DeviceIngestService(ingest_repo, tenants, redis, producer, settings)
+    mqtt_bridge = MqttIngestBridge(ingest, settings)
+    gateways = GatewayService(gateway_repo, registry_repo, audit_repo, producer, settings)
+    inbound_webhooks = InboundWebhookService(inbound_webhook_repo, redis, audit_repo, settings)
+    notifier = AlertNotifier(
+        webhook_url=settings.alert_webhook_url,
+        webhook_secret=settings.alert_webhook_secret,
+        timeout_s=settings.alert_timeout_s,
+    )
+    driver_runtime = DriverRuntimeService(
+        driver_repo,
+        audit_repo,
+        settings,
+        notifier,
+        lifecycle=lifecycle,
+        registry=registry_repo,
+        events=events,
+        channels=channel_hub,
+    )
 
     return Container(
         settings=settings,
@@ -318,6 +448,7 @@ def build_container(settings: Settings) -> Container:
         pending_repo=pending_repo,
         driver_repo=driver_repo,
         config_repo=config_repo,
+        config_delivery_repo=config_delivery_repo,
         subscription_repo=subscription_repo,
         masking_repo=masking_repo,
         cell_repo=cell_repo,
@@ -326,7 +457,14 @@ def build_container(settings: Settings) -> Container:
         command_repo=command_repo,
         export_repo=export_repo,
         replay_repo=replay_repo,
+        dlq_replay_repo=dlq_replay_repo,
         audit_repo=audit_repo,
+        cert_repo=cert_repo,
+        edge_repo=edge_repo,
+        ingest_repo=ingest_repo,
+        gateway_repo=gateway_repo,
+        inbound_webhook_repo=inbound_webhook_repo,
+        consumption_policy_repo=consumption_policy_repo,
         routing=routing,
         degrade=degrade,
         failover=failover,
@@ -338,14 +476,28 @@ def build_container(settings: Settings) -> Container:
         models=models,
         mapping=mapping,
         driver=driver,
+        driver_runtime=driver_runtime,
         command=command,
         events=events,
+        northbound_mqtt=northbound_mqtt,
+        channel_hub=channel_hub,
+        grpc_server=None,
         normalizer=normalizer,
+        raw_policy=raw_policy,
+        raw_consumer=raw_consumer,
         data=data,
         exports=exports,
         config=config,
+        auth=auth,
         tokens=tokens,
         credentials=credentials,
+        certificates=certificates,
+        device_access=device_access,
+        edge=edge,
+        ingest=ingest,
+        mqtt_bridge=mqtt_bridge,
+        gateways=gateways,
+        inbound_webhooks=inbound_webhooks,
         audit=audit_repo_service,
         notifier=notifier,
     )

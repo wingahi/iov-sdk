@@ -18,6 +18,11 @@ class ErrorSpec:
 ERROR_SPECS: dict[str, ErrorSpec] = {
     "AUTH_INVALID_TOKEN": ErrorSpec(401, False, "token invalid or expired"),
     "AUTH_CACHE_MISS": ErrorSpec(503, True, "local auth cache unavailable"),
+    # 北向 AK/SK 凭证生命周期（《05》§1.18）
+    "CREDENTIAL_NOT_FOUND": ErrorSpec(404, False, "api credential not found"),
+    "CREDENTIAL_INVALID_STATE": ErrorSpec(
+        409, False, "credential state does not allow this operation"
+    ),
     "FORBIDDEN": ErrorSpec(403, False, "permission denied"),
     "TENANT_MISMATCH": ErrorSpec(403, False, "cross-tenant access denied"),
     "INVALID_ARGUMENT": ErrorSpec(400, False, "invalid argument"),
@@ -26,9 +31,23 @@ ERROR_SPECS: dict[str, ErrorSpec] = {
     "DEV_DUPLICATE": ErrorSpec(409, False, "device duplicate"),
     "DEV_OFFLINE": ErrorSpec(409, True, "device offline"),
     "DEV_INVALID_STATE": ErrorSpec(409, False, "device state does not allow this operation"),
+    "EDGE_NOT_FOUND": ErrorSpec(404, False, "edge agent not found"),
     "DRV_LOAD_FAILED": ErrorSpec(500, True, "driver load failed"),
     "DRV_UNSUPPORTED": ErrorSpec(400, False, "driver or platform unsupported"),
     "DRV_SIGNATURE_INVALID": ErrorSpec(400, False, "driver signature invalid"),
+    # 南向协议网关（《05》§1.2、§4.4；《04》§3.6）
+    "GW_NOT_FOUND": ErrorSpec(404, False, "gateway not found"),
+    "GW_DUPLICATE": ErrorSpec(409, False, "gateway name duplicated"),
+    "GW_PROTOCOL_UNSUPPORTED": ErrorSpec(400, False, "gateway protocol unsupported"),
+    "GW_CONFIG_INVALID": ErrorSpec(422, False, "gateway config invalid"),
+    "GW_POINT_INVALID": ErrorSpec(422, False, "gateway point mapping invalid"),
+    "GW_CONNECTION_FAILED": ErrorSpec(503, True, "gateway connection failed"),
+    "GW_TIMEOUT": ErrorSpec(504, True, "gateway operation timed out"),
+    "GW_DECODE_FAILED": ErrorSpec(422, False, "gateway frame decode failed"),
+    "GW_ENCODE_FAILED": ErrorSpec(422, False, "gateway command encode failed"),
+    "GW_NOT_RUNNING": ErrorSpec(409, False, "gateway is not running"),
+    "GW_ALREADY_RUNNING": ErrorSpec(409, False, "gateway is already running"),
+    "GW_INVALID_STATE": ErrorSpec(409, False, "gateway state transition invalid"),
     "MAP_RULE_MISSING": ErrorSpec(422, False, "mapping rule missing"),
     "MAP_TYPE_MISMATCH": ErrorSpec(422, False, "mapping type mismatch"),
     "MAP_ENUM_UNKNOWN": ErrorSpec(422, False, "mapping enum unknown"),
@@ -38,7 +57,28 @@ ERROR_SPECS: dict[str, ErrorSpec] = {
     "CMD_OFFLINE": ErrorSpec(409, True, "device offline"),
     "CMD_REJECTED": ErrorSpec(409, False, "command rejected"),
     "CMD_EXPIRED": ErrorSpec(410, False, "command expired"),
+    "CMD_REPLY_INVALID": ErrorSpec(400, False, "command reply invalid"),
     "EVT_SCHEMA_INVALID": ErrorSpec(422, False, "event schema invalid"),
+    "EVT_PAYLOAD_TOO_LARGE": ErrorSpec(413, False, "event payload too large"),
+    # 事件死信查询与重放（《05》§1.9）
+    "DLQ_NOT_FOUND": ErrorSpec(404, False, "dead letter not found"),
+    "DLQ_NOT_REPLAYABLE": ErrorSpec(409, False, "dead letter is not replayable"),
+    "DLQ_REPLAY_CONFLICT": ErrorSpec(409, True, "dead letter replay already in progress"),
+    "DLQ_REPLAY_FAILED": ErrorSpec(502, True, "dead letter replay delivery failed"),
+    # 北向入站 Webhook（《05》§1.11）：业务系统反向推送与幂等接收
+    "INBOUND_WEBHOOK_NOT_FOUND": ErrorSpec(404, False, "inbound webhook not found"),
+    "INBOUND_WEBHOOK_NAME_CONFLICT": ErrorSpec(409, False, "inbound webhook name duplicated"),
+    "INBOUND_WEBHOOK_DISABLED": ErrorSpec(403, False, "inbound webhook is disabled"),
+    "INBOUND_SIGNATURE_INVALID": ErrorSpec(401, False, "inbound webhook signature invalid"),
+    "INBOUND_TIMESTAMP_INVALID": ErrorSpec(401, False, "inbound webhook timestamp invalid"),
+    "INBOUND_REPLAY_DETECTED": ErrorSpec(401, False, "inbound webhook nonce replayed"),
+    "INBOUND_IDEMPOTENCY_KEY_REQUIRED": ErrorSpec(400, False, "inbound idempotency key required"),
+    "INBOUND_IDEMPOTENCY_CONFLICT": ErrorSpec(
+        409, False, "idempotency key reused with different payload"
+    ),
+    "INBOUND_PAYLOAD_INVALID": ErrorSpec(422, False, "inbound webhook payload invalid"),
+    "INBOUND_PAYLOAD_TOO_LARGE": ErrorSpec(413, False, "inbound webhook payload too large"),
+    "INBOUND_DELIVERY_NOT_FOUND": ErrorSpec(404, False, "inbound webhook delivery not found"),
     "QUERY_TIMEOUT": ErrorSpec(504, True, "query timed out"),
     "EXPORT_LIMIT_EXCEEDED": ErrorSpec(429, True, "export limit exceeded"),
     "CELL_MIGRATING": ErrorSpec(503, True, "cell migrating"),
@@ -53,6 +93,8 @@ ERROR_SPECS: dict[str, ErrorSpec] = {
 class ErrorCode(str, Enum):
     AUTH_INVALID_TOKEN = "AUTH_INVALID_TOKEN"
     AUTH_CACHE_MISS = "AUTH_CACHE_MISS"
+    CREDENTIAL_NOT_FOUND = "CREDENTIAL_NOT_FOUND"
+    CREDENTIAL_INVALID_STATE = "CREDENTIAL_INVALID_STATE"
     FORBIDDEN = "FORBIDDEN"
     TENANT_MISMATCH = "TENANT_MISMATCH"
     INVALID_ARGUMENT = "INVALID_ARGUMENT"
@@ -61,9 +103,22 @@ class ErrorCode(str, Enum):
     DEV_DUPLICATE = "DEV_DUPLICATE"
     DEV_OFFLINE = "DEV_OFFLINE"
     DEV_INVALID_STATE = "DEV_INVALID_STATE"
+    EDGE_NOT_FOUND = "EDGE_NOT_FOUND"
     DRV_LOAD_FAILED = "DRV_LOAD_FAILED"
     DRV_UNSUPPORTED = "DRV_UNSUPPORTED"
     DRV_SIGNATURE_INVALID = "DRV_SIGNATURE_INVALID"
+    GW_NOT_FOUND = "GW_NOT_FOUND"
+    GW_DUPLICATE = "GW_DUPLICATE"
+    GW_PROTOCOL_UNSUPPORTED = "GW_PROTOCOL_UNSUPPORTED"
+    GW_CONFIG_INVALID = "GW_CONFIG_INVALID"
+    GW_POINT_INVALID = "GW_POINT_INVALID"
+    GW_CONNECTION_FAILED = "GW_CONNECTION_FAILED"
+    GW_TIMEOUT = "GW_TIMEOUT"
+    GW_DECODE_FAILED = "GW_DECODE_FAILED"
+    GW_ENCODE_FAILED = "GW_ENCODE_FAILED"
+    GW_NOT_RUNNING = "GW_NOT_RUNNING"
+    GW_ALREADY_RUNNING = "GW_ALREADY_RUNNING"
+    GW_INVALID_STATE = "GW_INVALID_STATE"
     MAP_RULE_MISSING = "MAP_RULE_MISSING"
     MAP_TYPE_MISMATCH = "MAP_TYPE_MISMATCH"
     MAP_ENUM_UNKNOWN = "MAP_ENUM_UNKNOWN"
@@ -73,7 +128,24 @@ class ErrorCode(str, Enum):
     CMD_OFFLINE = "CMD_OFFLINE"
     CMD_REJECTED = "CMD_REJECTED"
     CMD_EXPIRED = "CMD_EXPIRED"
+    CMD_REPLY_INVALID = "CMD_REPLY_INVALID"
     EVT_SCHEMA_INVALID = "EVT_SCHEMA_INVALID"
+    EVT_PAYLOAD_TOO_LARGE = "EVT_PAYLOAD_TOO_LARGE"
+    DLQ_NOT_FOUND = "DLQ_NOT_FOUND"
+    DLQ_NOT_REPLAYABLE = "DLQ_NOT_REPLAYABLE"
+    DLQ_REPLAY_CONFLICT = "DLQ_REPLAY_CONFLICT"
+    DLQ_REPLAY_FAILED = "DLQ_REPLAY_FAILED"
+    INBOUND_WEBHOOK_NOT_FOUND = "INBOUND_WEBHOOK_NOT_FOUND"
+    INBOUND_WEBHOOK_NAME_CONFLICT = "INBOUND_WEBHOOK_NAME_CONFLICT"
+    INBOUND_WEBHOOK_DISABLED = "INBOUND_WEBHOOK_DISABLED"
+    INBOUND_SIGNATURE_INVALID = "INBOUND_SIGNATURE_INVALID"
+    INBOUND_TIMESTAMP_INVALID = "INBOUND_TIMESTAMP_INVALID"
+    INBOUND_REPLAY_DETECTED = "INBOUND_REPLAY_DETECTED"
+    INBOUND_IDEMPOTENCY_KEY_REQUIRED = "INBOUND_IDEMPOTENCY_KEY_REQUIRED"
+    INBOUND_IDEMPOTENCY_CONFLICT = "INBOUND_IDEMPOTENCY_CONFLICT"
+    INBOUND_PAYLOAD_INVALID = "INBOUND_PAYLOAD_INVALID"
+    INBOUND_PAYLOAD_TOO_LARGE = "INBOUND_PAYLOAD_TOO_LARGE"
+    INBOUND_DELIVERY_NOT_FOUND = "INBOUND_DELIVERY_NOT_FOUND"
     QUERY_TIMEOUT = "QUERY_TIMEOUT"
     EXPORT_LIMIT_EXCEEDED = "EXPORT_LIMIT_EXCEEDED"
     CELL_MIGRATING = "CELL_MIGRATING"
