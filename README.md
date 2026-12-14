@@ -10,7 +10,7 @@
 | --- | --- |
 | `backend/` | Python 3.11+ / FastAPI 平台核心：目录、物模型、映射、驱动治理、指令、事件告警、数据查询导出、IAM/租户/审计、可靠性组件 |
 | `frontend/` | Vue 3 + Vite + Element Plus 控制台，15 个路由页面 |
-| `docker-compose.yml` | PostgreSQL、Redis、Redpanda、ClickHouse、SeaweedFS、CRL 同步、bootstrap、backend |
+| `docker-compose.yml` | PostgreSQL、Redis、Redpanda、ClickHouse、SeaweedFS、CRL 同步、bootstrap、backend、frontend（Nginx 托管控制台） |
 | `tests/e2e/` | Python 标准库实现的 131 条端到端接口/运行时用例 |
 
 配套文档：需求见 [02-需求文档](docs/02-需求文档.md)，设计见 [04-总体设计](docs/04-总体设计.md)（v4.2）与 [05-详细设计](docs/05-详细设计.md)（v1.3），评审见 [06](docs/06-可靠性评审.md)/[07](docs/07-总体设计与详细设计评审.md)/[08](docs/08-需求与设计深度评审.md)/[09-复核检查清单](docs/09-复核检查清单.md)（v1.3），测试用例见 [10-端到端测试用例](docs/10-端到端测试用例.md)。
@@ -100,6 +100,7 @@ flowchart TB
 | `crl-sync` | redis:7-alpine | — | 每 5 分钟刷新 CRL 时间戳 |
 | `bootstrap` | 后端镜像 | — | 一次性建表、建 Topic/Bucket、写种子数据 |
 | `backend` | 后端镜像 | 8081 → 8080 | FastAPI 平台核心 |
+| `frontend` | 前端镜像（Nginx） | 8088 → 80 | Vue 控制台静态托管，并同源反代 `/v1` 等端点 |
 
 ```bash
 cp backend/deploy/iov.env.example backend/deploy/iov.env
@@ -107,12 +108,15 @@ docker compose up -d --build
 
 curl -s http://127.0.0.1:8081/healthz
 curl -s http://127.0.0.1:8081/readyz
+curl -s http://127.0.0.1:8088/healthz      # 经 frontend Nginx 反代到 backend
 docker compose exec -T backend python /app/deploy/verify.py
 ```
 
+控制台地址为 `http://127.0.0.1:8088`（history 路由，刷新 `/ops` 等子路由不会 404）；浏览器只需访问该端口，`/v1`、`/healthz`、`/readyz`、`/metrics` 由同一 Nginx 反代到容器内 `backend:8080`，因此不存在跨域问题。
+
 `backend/deploy/iov.env` 不入库，缺失会导致 Compose 启动失败。默认 `IOV_STRICT_STARTUP=true`：数据库、Redis、Kafka、ClickHouse、S3、对象存储密钥、审计/配置/驱动签名密钥、JWT 验签材料、`cell_id`、`region` 任一缺失都会拒绝启动。完整变量见 [iov.env.example](backend/deploy/iov.env.example)，分层样例见 [app.example.yaml](backend/config/app.example.yaml)。
 
-当前部署边界：只有单机 Compose，没有 Kubernetes/Helm、多 AZ/地域/ Cell 清单；依赖端口默认发布到 `0.0.0.0`，仅适合本地开发；没有 TLS、反向代理、备份/恢复、镜像扫描与 SBOM；后端为开发镜像，未做非 root 加固。
+当前部署边界：只有单机 Compose，没有 Kubernetes/Helm、多 AZ/地域/ Cell 清单；依赖端口默认发布到 `0.0.0.0`，仅适合本地开发；除控制台 Nginx 外没有统一的 TLS 入口、WAF、备份/恢复、镜像扫描与 SBOM；后端为开发镜像，未做非 root 加固。
 
 ## 服务支持
 
@@ -179,7 +183,12 @@ npm ci
 npm run typecheck   # vue-tsc --noEmit
 npm run dev         # 5173，代理 /v1 等到 127.0.0.1:8081
 npm run build       # 类型检查 + 产出 frontend/dist
+
+# 或构建镜像（多阶段：node 构建 + nginx 运行），构建参数默认 VITE_API_BASE 留空走同源
+docker build --build-arg VITE_API_BASE= -t iov-sdk-frontend:local frontend
 ```
+
+镜像运行阶段只包含 Nginx 与 `dist`，配置见 [nginx.conf](frontend/deploy/nginx.conf)：SPA fallback、静态资源强缓存、gzip，以及 `/v1`、`/healthz`、`/readyz`、`/metrics` 到 `backend:8080` 的反代（超时与 1 MiB 请求体上限对齐后端）。
 
 静态检查：
 
@@ -336,7 +345,7 @@ docker compose ps
 docker compose exec -T backend python /app/deploy/verify.py
 ```
 
-控制台没有前端容器或 Nginx 配置，构建后交给静态服务器托管，并把 `/v1`、`/healthz`、`/readyz`、`/metrics` 反向代理到 `http://127.0.0.1:8081`；生产必须启用 HTTPS。
+控制台由 `frontend` 服务托管：多阶段构建产出静态资源，运行阶段使用 Nginx（[nginx.conf](frontend/deploy/nginx.conf)）提供 history 路由 fallback、静态资源缓存与 gzip，并把 `/v1`、`/healthz`、`/readyz`、`/metrics` 同源反代到 `backend:8080`。访问 `http://127.0.0.1:8088` 即可，无需单独起 dev server；生产必须启用 HTTPS。
 
 ```bash
 docker compose logs -f backend
@@ -394,8 +403,10 @@ curl -s -X POST \
 curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8081/v1/alarms?limit=5" | python3 -m json.tool
 curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8081/v1/audit-logs?limit=5" | python3 -m json.tool
 
-# 8. 打开控制台
-cd frontend && npm ci && npm run dev   # http://127.0.0.1:5173，粘贴第 2 步 token
+# 8. 打开控制台（浏览器访问 http://127.0.0.1:8088）
+# Compose 内置 frontend（Nginx + 同源反代），粘贴第 2 步 token
+# 本地改前端代码时可改用 dev server（代理到 127.0.0.1:8081）
+cd frontend && npm ci && npm run dev        # http://127.0.0.1:5173
 
 # 9. 一键回归
 cd ..
@@ -423,6 +434,8 @@ backend/
   migrations/      PostgreSQL / ClickHouse DDL
   deploy/          初始化、验证、令牌签发脚本
 frontend/
+  Dockerfile       多阶段构建（node 构建 + nginx 运行）
+  deploy/          nginx.conf（SPA fallback、缓存、同源反代）
   src/api/         北向 API 客户端
   src/stores/      会话与租户状态
   src/views/       页面
@@ -449,11 +462,13 @@ mypy src
 ```bash
 cd frontend
 npm ci
-npm run dev
+npm run dev        # 5173，Vite 代理 /v1 等到 127.0.0.1:8081
 npm run typecheck
 ```
 
-约定：只调用北向 API，不直连数据库或厂商 SDK；页面权限通过路由 `meta.perm` 与会话角色判断；文案同时维护 `zh-CN` 与 `en-US`；生产构建假设与 API 同源部署（后端没有 CORS 中间件）。
+改完前端后执行 `docker compose up -d --build frontend` 重新构建并刷新 `http://127.0.0.1:8088`；Compose 中的 `frontend` 使用生产构建产物，不挂载源码，也没有热更新。
+
+约定：只调用北向 API，不直连数据库或厂商 SDK；页面权限通过路由 `meta.perm` 与会话角色判断；文案同时维护 `zh-CN` 与 `en-US`；生产构建与 API 同源部署（后端没有 CORS 中间件，由 frontend Nginx 反代）。
 
 接口与错误约定：业务路径统一 `/v1` 前缀，系统端点 `/healthz`、`/readyz`、`/metrics` 除外；JSON 用 camelCase，Python 内部用 snake_case；列表统一 `{ "items": [...], "nextCursor": "..." }`；错误统一 `{ "code": "...", "message": "...", "requestId": "...", "details": {...} }`；错误码只能使用 [errors.py](backend/src/iov_sdk/kernel/errors.py) 的 `ERROR_SPECS`；响应头 `X-Request-Id` 并透传 `traceparent`。
 

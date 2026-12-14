@@ -170,6 +170,12 @@ services:
       # 北向 gRPC 服务端入口（容器内 9090）
       - "9091:9090"
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     environment:
       IOV_NORTHBOUND_GRPC_ENABLED: "true"
       IOV_NORTHBOUND_GRPC_HOST: "0.0.0.0"
@@ -182,6 +188,27 @@ services:
       IOV_DRIVER_RUNTIME_IPC_DIR: /tmp/iov-sdk-driver-ipc
       IOV_DRIVER_RUNTIME_LOG_DIR: /tmp/iov-sdk-driver-logs
       IOV_DRIVER_RUNTIME_STATE_DIR: /tmp/iov-sdk-driver-state
+
+  # 控制台：Nginx 托管 Vite 构建产物，并把 /v1 等端点同源反代到 backend（后端无 CORS）
+  frontend:
+    image: iov-sdk-frontend:local
+    build:
+      context: ./frontend
+      args:
+        # 留空表示与前端同源，由 Nginx 反代
+        VITE_API_BASE: ""
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "8088:80"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/frontend-healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
 
 volumes:
   pgdata:
