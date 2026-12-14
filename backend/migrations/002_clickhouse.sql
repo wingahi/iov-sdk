@@ -29,7 +29,9 @@ CREATE TABLE IF NOT EXISTS iov.event (
 PARTITION BY toYYYYMM(server_ts)
 ORDER BY (tenant_id, device_id, server_ts, event_id)
 TTL toDateTime(server_ts) + INTERVAL 120 DAY
-SETTINGS index_granularity = 8192
+-- 打开非复制表的插入去重窗口，使 insert_deduplication_token=eventId 生效：
+-- 同一原始报文重复投递（至少一次消费）不会产生第二行标准事件。
+SETTINGS index_granularity = 8192, non_replicated_deduplication_window = 1000
 COMMENT '标准事件表：归一后的遥测/事件主存储，按租户与设备排序';
 
 CREATE TABLE IF NOT EXISTS iov.alarm (
