@@ -154,3 +154,91 @@ class ReplayTaskRepository:
             failed,
             error,
         )
+
+
+class EventDlqReplayRepository:
+    """事件死信重放台账：用唯一约束保证同一 DLQ 条目最多成功重放一次。"""
+
+    def __init__(self, db: Postgres) -> None:
+        self._db = db
+
+    async def get(self, tenant_id: UUID, dlq_id: UUID) -> dict[str, Any] | None:
+        row = await self._db.fetchrow(
+            "SELECT * FROM event_dlq_replay WHERE tenant_id=$1 AND dlq_id=$2",
+            tenant_id,
+            dlq_id,
+        )
+        return dict(row) if row else None
+
+    async def get_many(
+        self, tenant_id: UUID, dlq_ids: list[UUID]
+    ) -> dict[str, dict[str, Any]]:
+        if not dlq_ids:
+            return {}
+        rows = await self._db.fetch(
+            "SELECT * FROM event_dlq_replay WHERE tenant_id=$1 AND dlq_id = ANY($2::uuid[])",
+            tenant_id,
+            dlq_ids,
+        )
+        return {str(row["dlq_id"]): dict(row) for row in rows}
+
+    async def claim(
+        self,
+        tenant_id: UUID,
+        dlq_id: UUID,
+        *,
+        subscription_id: UUID | None,
+        event_id: UUID | None,
+    ) -> tuple[dict[str, Any] | None, bool]:
+        """原子声明重放；返回 (台账行, 是否新声明)。冲突时返回 None。"""
+        row = await self._db.fetchrow(
+            """
+            INSERT INTO event_dlq_replay
+                (replay_id, tenant_id, dlq_id, status, attempts, subscription_id, event_id)
+            VALUES ($1,$2,$3,'REPLAYING',1,$4,$5)
+            ON CONFLICT (tenant_id, dlq_id) DO NOTHING
+            RETURNING *
+            """,
+            uuid7(),
+            tenant_id,
+            dlq_id,
+            subscription_id,
+            event_id,
+        )
+        return (dict(row) if row else None), row is not None
+
+    async def reclaim(self, tenant_id: UUID, dlq_id: UUID) -> dict[str, Any] | None:
+        """失败后的显式重试：仅当上次状态为 FAILED 时允许重新声明。"""
+        row = await self._db.fetchrow(
+            """
+            UPDATE event_dlq_replay SET
+              status='REPLAYING', attempts=attempts + 1, detail='', updated_at=now()
+            WHERE tenant_id=$1 AND dlq_id=$2 AND status='FAILED'
+            RETURNING *
+            """,
+            tenant_id,
+            dlq_id,
+        )
+        return dict(row) if row else None
+
+    async def mark_success(self, tenant_id: UUID, dlq_id: UUID, *, detail: str = "") -> None:
+        await self._db.execute(
+            """
+            UPDATE event_dlq_replay SET status='SUCCEEDED', detail=$3, updated_at=now()
+            WHERE tenant_id=$1 AND dlq_id=$2
+            """,
+            tenant_id,
+            dlq_id,
+            detail[:2000],
+        )
+
+    async def mark_failed(self, tenant_id: UUID, dlq_id: UUID, *, detail: str) -> None:
+        await self._db.execute(
+            """
+            UPDATE event_dlq_replay SET status='FAILED', detail=$3, updated_at=now()
+            WHERE tenant_id=$1 AND dlq_id=$2
+            """,
+            tenant_id,
+            dlq_id,
+            detail[:2000],
+        )

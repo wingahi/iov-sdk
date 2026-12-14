@@ -16,7 +16,14 @@ from iov_sdk.api.deps import (
     require_permission,
     tenant_scope,
 )
-from iov_sdk.api.serializers import alarm_out, command_out, dump, event_out, subscription_out
+from iov_sdk.api.serializers import (
+    alarm_out,
+    command_out,
+    dlq_entry_out,
+    dump,
+    event_out,
+    subscription_out,
+)
 from iov_sdk.contracts.common import Page
 from iov_sdk.contracts.governance import SubscriptionCreate, SubscriptionOut
 from iov_sdk.contracts.runtime import (
@@ -24,12 +31,18 @@ from iov_sdk.contracts.runtime import (
     AlarmPatch,
     CommandCreate,
     CommandOut,
+    DlqEntryOut,
+    DlqListOut,
+    DlqReplayBatchOut,
+    DlqReplayBatchRequest,
+    DlqReplayOut,
     EventListOut,
     PropertyReadOut,
     PropertyWriteRequest,
     ServiceCallRequest,
 )
 from iov_sdk.kernel import Principal
+from iov_sdk.kernel.errors import AppError, ErrorCode
 
 router = APIRouter(prefix="/v1", tags=["runtime"])
 
@@ -264,6 +277,84 @@ async def patch_alarm_by_query(
         actor=principal.subject,
     )
     return dump(alarm_out(row))
+
+
+# -------------------------------------------------------------------- dlq
+@router.get("/event-dlq", response_model=DlqListOut)
+async def list_event_dlq(
+    status: str | None = Query(default=None),
+    reason: str | None = Query(default=None),
+    device_id: UUID | None = Query(default=None, alias="deviceId"),
+    subscription_id: UUID | None = Query(default=None, alias="subscriptionId"),
+    from_time: datetime | None = Query(default=None, alias="from"),
+    to_time: datetime | None = Query(default=None, alias="to"),
+    cursor: str | None = Query(default=None),
+    limit: int | None = Query(default=None),
+    tenant_id: UUID = Depends(tenant_scope),
+    _: Principal = Depends(require_permission("event_dlq:read")),
+    container: Container = Depends(get_container),
+) -> DlqListOut:
+    rows, next_cursor = await container.events.list_dlq(
+        tenant_id,
+        status=status,
+        reason=reason,
+        device_id=device_id,
+        subscription_id=subscription_id,
+        from_time=from_time,
+        to_time=to_time,
+        cursor=cursor,
+        limit=limit_param(limit),
+    )
+    return DlqListOut(items=[dlq_entry_out(row) for row in rows], next_cursor=next_cursor)
+
+
+@router.get("/event-dlq/{dlq_id}", response_model=DlqEntryOut)
+async def get_event_dlq(
+    dlq_id: UUID,
+    tenant_id: UUID = Depends(tenant_scope),
+    _: Principal = Depends(require_permission("event_dlq:read")),
+    container: Container = Depends(get_container),
+) -> DlqEntryOut:
+    row = await container.events.get_dlq(tenant_id, dlq_id)
+    if row is None:
+        raise AppError(
+            ErrorCode.DLQ_NOT_FOUND, "死信记录不存在", details={"dlqId": str(dlq_id)}
+        )
+    return dlq_entry_out(row)
+
+
+@router.post("/event-dlq/{dlq_id}/replay", response_model=DlqReplayOut)
+async def replay_event_dlq(
+    dlq_id: UUID,
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("event_dlq:replay")),
+    container: Container = Depends(get_container),
+) -> DlqReplayOut:
+    row, duplicate = await container.events.replay_dlq(
+        tenant_id, dlq_id, actor=principal.subject
+    )
+    entry = dlq_entry_out(row)
+    return DlqReplayOut(
+        dlq_id=entry.dlq_id,
+        status=entry.status,
+        duplicate=duplicate,
+        subscription_id=entry.subscription_id,
+        event_id=entry.event_id,
+        replayed_at=entry.replayed_at,
+    )
+
+
+@router.post("/event-dlq/replay", response_model=DlqReplayBatchOut)
+async def replay_event_dlq_batch(
+    payload: DlqReplayBatchRequest,
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("event_dlq:replay")),
+    container: Container = Depends(get_container),
+) -> DlqReplayBatchOut:
+    result = await container.events.replay_dlq_batch(
+        tenant_id, payload.dlq_ids, actor=principal.subject
+    )
+    return DlqReplayBatchOut(**result)
 
 
 # -------------------------------------------------------------- subscriptions
