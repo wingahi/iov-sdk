@@ -51,7 +51,25 @@
     <el-dialog v-model="createDialog" :title="t('deviceModels.createTitle')" width="640px">
       <el-form label-width="150px">
         <el-form-item :label="t('deviceModels.vendor')" required>
-          <el-input v-model="form.vendorId" placeholder="uuid" />
+          <div style="width: 100%">
+            <el-select
+              v-model="form.vendorId"
+              filterable
+              :loading="vendorsLoading"
+              :placeholder="t('deviceModels.vendorPlaceholder')"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="vendor in vendors"
+                :key="vendor.vendorId"
+                :label="`${vendor.name} (${vendor.vendorId})`"
+                :value="vendor.vendorId"
+              />
+            </el-select>
+            <div v-if="!vendorsLoading && vendors.length === 0" class="muted" style="margin-top: 4px">
+              {{ t('deviceModels.vendorEmpty') }}
+            </div>
+          </div>
         </el-form-item>
         <el-form-item :label="t('common.name')" required><el-input v-model="form.name" /></el-form-item>
         <el-form-item :label="t('deviceModels.deviceType')" required><el-input v-model="form.deviceType" /></el-form-item>
@@ -77,15 +95,17 @@ import { onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { catalogApi } from '@/api/catalog'
-import type { DeviceModel } from '@/api/types'
+import type { DeviceModel, Vendor } from '@/api/types'
 import { formatTime, pretty, splitList } from '@/utils/format'
 
 const { t } = useI18n()
 
 const items = ref<DeviceModel[]>([])
+const vendors = ref<Vendor[]>([])
 const nextCursor = ref<string | null>(null)
 const vendorId = ref('')
 const loading = ref(false)
+const vendorsLoading = ref(false)
 const saving = ref(false)
 const createDialog = ref(false)
 const detailDialog = ref(false)
@@ -122,6 +142,17 @@ function resetFilters(): void {
   void load(true)
 }
 
+async function loadVendors(): Promise<void> {
+  vendorsLoading.value = true
+  try {
+    vendors.value = (await catalogApi.listVendors({ limit: 100 })).items
+  } catch (err) {
+    ElMessage.error((err as Error).message)
+  } finally {
+    vendorsLoading.value = false
+  }
+}
+
 function openCreate(): void {
   Object.assign(form, {
     vendorId: '',
@@ -133,6 +164,7 @@ function openCreate(): void {
     firmwareRange: '',
   })
   createDialog.value = true
+  void loadVendors()
 }
 
 async function createModel(): Promise<void> {

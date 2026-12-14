@@ -136,6 +136,16 @@ export async function request<T>(
 
   const text = await response.text()
   if (!text) return undefined as T
+  const contentType = response.headers.get('content-type') ?? ''
+  if (!contentType.toLowerCase().includes('json')) {
+    // 成功状态但非 JSON 响应（网关错误页、静态页兜底等）：给出可诊断错误而非 SyntaxError
+    throw new ApiError(response.status, {
+      code: 'SYS_INVALID_RESPONSE',
+      message: `响应不是 JSON（HTTP ${response.status}，Content-Type: ${contentType || '未知'}）`,
+      requestId: response.headers.get('x-request-id') ?? '',
+      details: { contentType },
+    })
+  }
   return JSON.parse(text) as T
 }
 

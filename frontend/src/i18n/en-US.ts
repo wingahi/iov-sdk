@@ -182,6 +182,8 @@ export default {
     title: 'Device Models',
     createTitle: 'Create device model',
     vendor: 'Vendor',
+    vendorPlaceholder: 'Select a vendor',
+    vendorEmpty: 'No vendors in this tenant yet. Create one on the Vendors page first.',
     deviceType: 'Device type',
     protocol: 'Protocol',
     capabilities: 'Capabilities (comma separated)',
@@ -201,7 +203,8 @@ export default {
     publishConfirm: 'Published versions are immutable. Publish this model?',
     versions: 'Version history',
     publishedAt: 'Published at',
-    specHint: 'Use contract arrays, e.g. [{"key":"temperature","name":"Temperature","type":"float","unit":"C"}]',
+    specHint:
+      "Use contract arrays, e.g. [{'{\"key\":\"temperature\",\"name\":\"Temperature\",\"type\":\"float\",\"unit\":\"C\"}'}]",
   },
   mappings: {
     title: 'Mappings',

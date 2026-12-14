@@ -182,6 +182,8 @@ export default {
     title: '设备型号',
     createTitle: '新建设备型号',
     vendor: '厂商',
+    vendorPlaceholder: '选择厂商',
+    vendorEmpty: '当前租户暂无厂商，请先在「厂商」页面创建厂商，再新增设备型号',
     deviceType: '设备类型',
     protocol: '协议',
     capabilities: '能力（逗号分隔）',
@@ -201,7 +203,8 @@ export default {
     publishConfirm: '发布后将不可修改，确认发布该模型？',
     versions: '版本历史',
     publishedAt: '发布时间',
-    specHint: '按契约填写数组，例如 [{"key":"temperature","name":"温度","type":"float","unit":"C"}]',
+    specHint:
+      "按契约填写数组，例如 [{'{\"key\":\"temperature\",\"name\":\"温度\",\"type\":\"float\",\"unit\":\"C\"}'}]",
   },
   mappings: {
     title: '映射',
