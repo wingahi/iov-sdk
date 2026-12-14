@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import Field, field_validator, model_validator
@@ -78,10 +78,27 @@ class CommandOut(ApiModel):
 
 
 class CommandReply(ApiModel):
-    command_id: UUID
+    """设备/网关回执。commandId 与 idempotencyKey 至少提供一个。"""
+
+    command_id: UUID | None = None
+    idempotency_key: str | None = Field(default=None, max_length=200)
     state: ReplyState
     error: dict[str, Any] | None = None
-    ts: datetime | None = None
+    device_ts: datetime | None = None
+    # 设备侧回执唯一标识；提供时作为首选去重键
+    reply_id: str | None = Field(default=None, max_length=100)
+
+
+class CommandReplyOut(ApiModel):
+    command_id: UUID
+    tenant_id: UUID
+    device_id: UUID
+    state: CommandState
+    reply_state: ReplyState
+    idempotency_key: str | None
+    late_reply: bool
+    duplicate: bool
+    received_at: datetime
 
 
 class PropertyWriteRequest(ApiModel):
@@ -132,4 +149,114 @@ class AlarmPatch(ApiModel):
 
 class AlarmListOut(ApiModel):
     items: list[AlarmOut]
+    next_cursor: str | None = None
+
+
+class DlqEntryOut(ApiModel):
+    dlq_id: UUID
+    tenant_id: UUID
+    device_id: UUID | None = None
+    subscription_id: UUID | None = None
+    event_id: UUID | None = None
+    target_type: str = ""
+    raw_ref: str = ""
+    reason: str
+    detail: str = ""
+    retry_count: int = 0
+    max_retry: int = 0
+    status: str = "PENDING"
+    replay_count: int = 0
+    replayed_at: datetime | None = None
+    ts: datetime
+
+
+class DlqListOut(ApiModel):
+    items: list[DlqEntryOut]
+    next_cursor: str | None = None
+
+
+class DlqReplayOut(ApiModel):
+    dlq_id: UUID
+    status: str
+    duplicate: bool = False
+    subscription_id: UUID | None = None
+    event_id: UUID | None = None
+    replayed_at: datetime | None = None
+
+
+class DlqReplayBatchRequest(ApiModel):
+    dlq_ids: list[UUID] = Field(min_length=1, max_length=100)
+
+
+class DlqReplayBatchItem(ApiModel):
+    dlq_id: UUID
+    status: str
+    duplicate: bool = False
+    error: dict[str, Any] | None = None
+
+
+class DlqReplayBatchOut(ApiModel):
+    requested: int
+    replayed: int
+    duplicates: int
+    failed: int
+    items: list[DlqReplayBatchItem]
+
+
+# --------------------------------------------------------------- inbound webhook
+class InboundWebhookCreate(ApiModel):
+    """业务系统注册反向 Webhook 回调配置；secret 仅用于平台验签，不对外返回。"""
+
+    name: str = Field(min_length=1, max_length=128)
+    description: str = Field(default="", max_length=500)
+    secret: str = Field(min_length=16, max_length=512)
+    clock_skew_s: int = Field(default=300, ge=1, le=3600)
+
+
+class InboundWebhookUpdate(ApiModel):
+    status: Literal["ACTIVE", "DISABLED"]
+
+
+class InboundWebhookOut(ApiModel):
+    webhook_id: UUID
+    tenant_id: UUID
+    name: str
+    description: str = ""
+    status: str
+    clock_skew_s: int
+    endpoint: str
+    last_received_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class InboundWebhookListOut(ApiModel):
+    items: list[InboundWebhookOut] = Field(default_factory=list)
+
+
+class InboundWebhookEvent(ApiModel):
+    """入站报文体；idempotencyKey 可放在报文或 X-IOV-Idempotency-Key 头。"""
+
+    event_type: str = Field(min_length=1, max_length=128)
+    idempotency_key: str | None = Field(default=None, max_length=200)
+    occurred_at: datetime | None = None
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class InboundWebhookDeliveryOut(ApiModel):
+    delivery_id: UUID
+    tenant_id: UUID
+    webhook_id: UUID
+    idempotency_key: str
+    status: str
+    event_type: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+    result: dict[str, Any] = Field(default_factory=dict)
+    duplicate: bool = False
+    received_at: datetime
+    processed_at: datetime | None = None
+
+
+class InboundWebhookDeliveryListOut(ApiModel):
+    items: list[InboundWebhookDeliveryOut] = Field(default_factory=list)
     next_cursor: str | None = None

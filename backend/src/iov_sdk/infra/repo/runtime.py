@@ -342,6 +342,20 @@ class CommandRepository:
         row = await self._db.fetchrow(sql, *args)
         return dict(row) if row else None
 
+    async def get_by_idempotency_key(
+        self, tenant_id: UUID, device_id: UUID, idempotency_key: str
+    ) -> dict[str, Any] | None:
+        row = await self._db.fetchrow(
+            """
+            SELECT * FROM command
+            WHERE tenant_id=$1 AND device_id=$2 AND idempotency_key=$3
+            """,
+            tenant_id,
+            device_id,
+            idempotency_key,
+        )
+        return dict(row) if row else None
+
     async def reply(
         self,
         tenant_id: UUID,
@@ -350,8 +364,18 @@ class CommandRepository:
         *,
         incoming_rank: int,
         error: dict[str, Any] | None,
-    ) -> tuple[dict[str, Any] | None, bool]:
-        """合并回执；返回 (指令行, 是否为迟到回执)。"""
+        reply_key: str,
+        reply_state: str,
+        device_id: UUID,
+        idempotency_key: str | None,
+        device_ts: datetime | None,
+    ) -> tuple[dict[str, Any] | None, bool, bool, datetime | None]:
+        """合并回执并落 command_reply。
+
+        返回 (指令行, 是否迟到回执, 是否重复回执, 平台接收时间)。
+        ``reply_key`` 由调用方按设备 replyId 或回执指纹生成；同一指令下重复
+        回执直接返回原记录，不重复推进状态与写审计。
+        """
         async with self._db.transaction() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM command WHERE tenant_id=$1 AND command_id=$2 FOR UPDATE",
@@ -359,37 +383,89 @@ class CommandRepository:
                 command_id,
             )
             if row is None:
-                return None, False
+                return None, False, False, None
+            existing = await conn.fetchrow(
+                """
+                SELECT received_at, late_reply FROM command_reply
+                WHERE tenant_id=$1 AND command_id=$2 AND reply_key=$3
+                """,
+                tenant_id,
+                command_id,
+                reply_key,
+            )
+            if existing is not None:
+                return dict(row), bool(existing["late_reply"]), True, existing["received_at"]
+
             current = row["state"]
-            if current in TERMINAL_STATES:
+            late = current in TERMINAL_STATES
+            applied_state = current
+            if late:
                 await conn.execute(
-                    """
-                    UPDATE command SET late_reply=TRUE, updated_at=now() WHERE command_id=$1
-                    """,
+                    "UPDATE command SET late_reply=TRUE, updated_at=now() WHERE command_id=$1",
                     command_id,
                 )
-                return dict(row), True
-            is_terminal = target in TERMINAL_STATES
-            advance = is_terminal or incoming_rank >= _STATE_RANK.get(current, 0)
-            if advance:
-                updated = await conn.fetchrow(
+            else:
+                advance = target in TERMINAL_STATES or incoming_rank >= _STATE_RANK.get(
+                    current, 0
+                )
+                if advance:
+                    updated = await conn.fetchrow(
+                        """
+                        UPDATE command SET
+                          state=$3,
+                          error=COALESCE($4, error),
+                          terminal_at = CASE WHEN $3 = ANY($5::text[]) THEN now() ELSE terminal_at END,
+                          updated_at = now()
+                        WHERE command_id=$1 AND tenant_id=$2
+                        RETURNING *
+                        """,
+                        command_id,
+                        tenant_id,
+                        target,
+                        error,
+                        list(TERMINAL_STATES),
+                    )
+                    row = updated or row
+                    applied_state = row["state"]
+
+            inserted = await conn.fetchrow(
+                """
+                INSERT INTO command_reply
+                    (reply_id, tenant_id, command_id, device_id, reply_key, idempotency_key,
+                     reply_state, applied_state, error, device_ts, late_reply)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+                ON CONFLICT (tenant_id, command_id, reply_key) DO NOTHING
+                RETURNING received_at, late_reply
+                """,
+                uuid7(),
+                tenant_id,
+                command_id,
+                device_id,
+                reply_key,
+                idempotency_key,
+                reply_state,
+                applied_state,
+                error,
+                device_ts,
+                late,
+            )
+            if inserted is None:
+                existing = await conn.fetchrow(
                     """
-                    UPDATE command SET
-                      state=$3,
-                      error=COALESCE($4, error),
-                      terminal_at = CASE WHEN $3 = ANY($5::text[]) THEN now() ELSE terminal_at END,
-                      updated_at = now()
-                    WHERE command_id=$1 AND tenant_id=$2
-                    RETURNING *
+                    SELECT received_at, late_reply FROM command_reply
+                    WHERE tenant_id=$1 AND command_id=$2 AND reply_key=$3
                     """,
-                    command_id,
                     tenant_id,
-                    target,
-                    error,
-                    list(TERMINAL_STATES),
+                    command_id,
+                    reply_key,
                 )
-                return (dict(updated) if updated else dict(row)), False
-            return dict(row), False
+                return (
+                    dict(row),
+                    bool(existing["late_reply"]) if existing else late,
+                    True,
+                    existing["received_at"] if existing else None,
+                )
+            return dict(row), late, False, inserted["received_at"]
 
     async def cancel(self, tenant_id: UUID, command_id: UUID) -> dict[str, Any] | None:
         row = await self._db.fetchrow(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -13,6 +13,7 @@ from iov_sdk.infra.repo import AuditRepository, CommandRepository, DeviceRegistr
 from iov_sdk.kernel import iso, utcnow
 from iov_sdk.kernel.errors import AppError, ErrorCode
 from iov_sdk.modules.command.state_machine import REPLY_RANK, is_terminal, map_reply
+from iov_sdk.modules.observability.metrics import METRICS
 from iov_sdk.settings import Settings
 
 
@@ -25,6 +26,27 @@ def payload_hash(service: str, params: dict[str, Any], timeout_ms: int) -> str:
         default=str,
     ).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
+
+
+def reply_dedupe_key(
+    command_id: UUID,
+    reply_state: str,
+    device_ts: datetime | None,
+    error: dict[str, Any] | None,
+    reply_id: str | None,
+) -> str:
+    """生成回执去重键：优先设备 replyId，否则按状态/时间/错误指纹。"""
+    if reply_id:
+        return f"id:{reply_id}"
+    raw = "|".join(
+        [
+            str(command_id),
+            reply_state,
+            device_ts.isoformat() if device_ts else "",
+            json.dumps(error or {}, sort_keys=True, separators=(",", ":"), default=str),
+        ]
+    ).encode("utf-8")
+    return "fp:" + hashlib.sha256(raw).hexdigest()
 
 
 class CommandService:
@@ -153,6 +175,125 @@ class CommandService:
         )
         return row
 
+    async def apply_device_reply(
+        self,
+        tenant_id: UUID,
+        device_id: UUID,
+        *,
+        command_id: UUID | None,
+        idempotency_key: str | None,
+        reply_state: str,
+        error: dict[str, Any] | None = None,
+        device_ts: datetime | None = None,
+        reply_id: str | None = None,
+        actor: str = "device",
+    ) -> dict[str, Any]:
+        """接收设备/网关回执：按 commandId 或幂等键关联，合并状态并落明细。"""
+        if command_id is None and not idempotency_key:
+            raise AppError(
+                ErrorCode.CMD_REPLY_INVALID,
+                "必须提供 commandId 或 idempotencyKey",
+            )
+        if command_id is not None:
+            existing = await self._repo.get(tenant_id, command_id)
+        else:
+            assert idempotency_key is not None
+            existing = await self._repo.get_by_idempotency_key(
+                tenant_id, device_id, idempotency_key
+            )
+        if existing is None:
+            raise AppError(
+                ErrorCode.DEV_NOT_FOUND,
+                "指令不存在",
+                details={
+                    "commandId": str(command_id) if command_id else None,
+                    "idempotencyKey": idempotency_key,
+                },
+            )
+        if str(existing["device_id"]) != str(device_id):
+            raise AppError(
+                ErrorCode.DEV_NOT_FOUND,
+                "指令不属于当前设备",
+                details={
+                    "commandId": str(existing["command_id"]),
+                    "deviceId": str(device_id),
+                },
+            )
+        if idempotency_key is not None and existing.get("idempotency_key") != idempotency_key:
+            raise AppError(
+                ErrorCode.CMD_REPLY_INVALID,
+                "commandId 与 idempotencyKey 不匹配",
+                details={
+                    "commandId": str(existing["command_id"]),
+                    "idempotencyKey": idempotency_key,
+                },
+            )
+
+        target = map_reply(reply_state)
+        now = utcnow()
+        if device_ts is not None:
+            if device_ts.tzinfo is None:
+                device_ts = device_ts.replace(tzinfo=UTC)
+            skew = self._settings.command_reply_clock_skew_s
+            if device_ts > now + timedelta(seconds=skew):
+                raise AppError(
+                    ErrorCode.INVALID_ARGUMENT,
+                    "deviceTs 超出允许时钟偏差",
+                    details={
+                        "deviceTs": iso(device_ts),
+                        "maxSkewSeconds": skew,
+                        "serverTime": iso(now),
+                    },
+                )
+
+        rank = 5 if is_terminal(target) else REPLY_RANK.get(target, 0)
+        reply_key = reply_dedupe_key(
+            existing["command_id"], reply_state, device_ts, error, reply_id
+        )
+        row, late, duplicate, received_at = await self._repo.reply(
+            tenant_id,
+            existing["command_id"],
+            target,
+            incoming_rank=rank,
+            error=error,
+            reply_key=reply_key,
+            reply_state=reply_state,
+            device_id=device_id,
+            idempotency_key=idempotency_key or existing.get("idempotency_key"),
+            device_ts=device_ts,
+        )
+        if row is None:
+            raise AppError(
+                ErrorCode.DEV_NOT_FOUND,
+                "指令不存在",
+                details={"commandId": str(existing["command_id"])},
+            )
+        if not duplicate:
+            await self._repo.add_attempt(
+                existing["command_id"],
+                int(existing.get("attempt", 0)),
+                error=error,
+                reply_state=reply_state,
+            )
+            if late:
+                METRICS.observe_late_reply()
+            await self._audit.append(
+                tenant_id,
+                actor=actor,
+                action="command.reply",
+                target=f"command/{existing['command_id']}",
+                result="SUCCESS",
+                security_critical=False,
+                before={"state": existing["state"]},
+                after={"state": row["state"], "late": late},
+            )
+        return {
+            "command": row,
+            "late": late,
+            "duplicate": duplicate,
+            "received_at": received_at or now,
+        }
+
     async def apply_reply(
         self,
         tenant_id: UUID,
@@ -160,32 +301,25 @@ class CommandService:
         *,
         reply_state: str,
         error: dict[str, Any] | None = None,
+        actor: str = "device",
     ) -> tuple[dict[str, Any], bool]:
-        target = map_reply(reply_state)
         existing = await self._repo.get(tenant_id, command_id)
         if existing is None:
-            raise AppError(ErrorCode.DEV_NOT_FOUND, "指令不存在", details={"commandId": str(command_id)})
-        rank = REPLY_RANK.get(target, 0)
-        if target in ("SUCCEEDED", "FAILED", "REJECTED", "TIMEOUT", "EXPIRED", "CANCELED"):
-            rank = 5
-        row, late = await self._repo.reply(
-            tenant_id, command_id, target, incoming_rank=rank, error=error
-        )
-        attempt = int(existing.get("attempt", 0))
-        await self._repo.add_attempt(command_id, attempt, error=error, reply_state=reply_state)
-        if row is not None:
-            await self._audit.append(
-                tenant_id,
-                actor="device",
-                action="command.reply",
-                target=f"command/{command_id}",
-                result="SUCCESS",
-                security_critical=False,
-                before={"state": existing["state"]},
-                after={"state": row["state"], "late": late},
+            raise AppError(
+                ErrorCode.DEV_NOT_FOUND,
+                "指令不存在",
+                details={"commandId": str(command_id)},
             )
-        assert row is not None
-        return row, late
+        result = await self.apply_device_reply(
+            tenant_id,
+            existing["device_id"],
+            command_id=command_id,
+            idempotency_key=None,
+            reply_state=reply_state,
+            error=error,
+            actor=actor,
+        )
+        return result["command"], result["late"]
 
     async def dispatch_outbox(self, limit: int = 100) -> int:
         """Outbox 投递：成功后置 SENT，失败按指数退避重试（可重试错误）。"""
