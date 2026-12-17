@@ -65,6 +65,18 @@ class DeviceRegistryRepository:
         row = await self._db.fetchrow("SELECT * FROM vendor WHERE tenant_id=$1 AND vendor_id=$2", tenant_id, vendor_id)
         return dict(row) if row else None
 
+    async def delete_vendor(self, tenant_id: UUID, vendor_id: UUID) -> bool:
+        result = await self._db.execute(
+            "DELETE FROM vendor WHERE tenant_id=$1 AND vendor_id=$2", tenant_id, vendor_id
+        )
+        return result.endswith("1")
+
+    async def count_device_models(self, tenant_id: UUID, vendor_id: UUID) -> int:
+        value = await self._db.fetchval(
+            "SELECT COUNT(*) FROM device_model WHERE tenant_id=$1 AND vendor_id=$2", tenant_id, vendor_id
+        )
+        return int(value or 0)
+
     async def list_vendors(
         self, tenant_id: UUID, cursor: str | None, limit: int | None
     ) -> tuple[list[dict[str, Any]], str | None]:
@@ -140,6 +152,20 @@ class DeviceRegistryRepository:
             "SELECT * FROM device_model WHERE tenant_id=$1 AND model_id=$2", tenant_id, model_id
         )
         return dict(row) if row else None
+
+    async def delete_device_model(self, tenant_id: UUID, model_id: UUID) -> bool:
+        result = await self._db.execute(
+            "DELETE FROM device_model WHERE tenant_id=$1 AND model_id=$2", tenant_id, model_id
+        )
+        return result.endswith("1")
+
+    async def count_devices_for_model(self, tenant_id: UUID, model_id: UUID) -> int:
+        value = await self._db.fetchval(
+            "SELECT COUNT(*) FROM device WHERE tenant_id=$1 AND model_id=$2 AND deleted_at IS NULL",
+            tenant_id,
+            model_id,
+        )
+        return int(value or 0)
 
     # -------------------------------------------------------------- device
     async def create_device(self, tenant_id: UUID, payload: dict[str, Any], cell_id: str) -> dict[str, Any]:
@@ -295,6 +321,28 @@ class DeviceRegistryRepository:
             device_id,
         )
         return [dict(r) for r in rows]
+
+    async def update_tag(self, tenant_id: UUID, device_id: UUID, key: str, value: str) -> bool:
+        result = await self._db.execute(
+            """
+            UPDATE device_tag SET value=$4
+            WHERE tenant_id=$1 AND device_id=$2 AND key=$3
+            """,
+            tenant_id,
+            device_id,
+            key,
+            value,
+        )
+        return result.endswith("1")
+
+    async def delete_tag(self, tenant_id: UUID, device_id: UUID, key: str) -> bool:
+        result = await self._db.execute(
+            "DELETE FROM device_tag WHERE tenant_id=$1 AND device_id=$2 AND key=$3",
+            tenant_id,
+            device_id,
+            key,
+        )
+        return result.endswith("1")
 
     async def device_versions(self, tenant_id: UUID, device: dict[str, Any]) -> dict[str, Any]:
         driver_version = await self._db.fetchval(

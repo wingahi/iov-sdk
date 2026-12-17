@@ -109,6 +109,10 @@ class TagCreate(ApiModel):
     value: str = Field(max_length=512)
 
 
+class TagUpdate(ApiModel):
+    value: str = Field(max_length=512)
+
+
 class DeviceLifecycleOut(ApiModel):
     device_id: UUID
     status: DeviceStatus

@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from iov_sdk.api.container import Container
@@ -30,6 +30,7 @@ from iov_sdk.contracts.catalog import (
     DeviceVersionsOut,
     ImportTaskOut,
     TagCreate,
+    TagUpdate,
     VendorCreate,
     VendorOut,
 )
@@ -63,6 +64,17 @@ async def list_vendors(
     return Page[VendorOut](items=[to_model(VendorOut, row) for row in rows], next_cursor=next_cursor)
 
 
+@router.delete("/vendors/{vendor_id}", status_code=204)
+async def delete_vendor(
+    vendor_id: UUID,
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("vendor:delete")),
+    container: Container = Depends(get_container),
+) -> Response:
+    await container.registry.delete_vendor(tenant_id, vendor_id, actor=principal.subject)
+    return Response(status_code=204)
+
+
 @router.post("/device-models", response_model=DeviceModelOut, status_code=201)
 async def create_device_model(
     payload: DeviceModelCreate,
@@ -85,6 +97,17 @@ async def list_device_models(
 ) -> Page[DeviceModelOut]:
     rows, next_cursor = await container.registry.list_device_models(tenant_id, vendor_id, cursor, limit_param(limit))
     return Page[DeviceModelOut](items=[to_model(DeviceModelOut, row) for row in rows], next_cursor=next_cursor)
+
+
+@router.delete("/device-models/{model_id}", status_code=204)
+async def delete_device_model(
+    model_id: UUID,
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("device_model:delete")),
+    container: Container = Depends(get_container),
+) -> Response:
+    await container.registry.delete_device_model(tenant_id, model_id, actor=principal.subject)
+    return Response(status_code=204)
 
 
 @router.get("/devices/export", response_model=ExportTaskOut)
@@ -226,6 +249,29 @@ async def add_tag(
     container: Container = Depends(get_container),
 ) -> list[dict[str, str]]:
     return await container.registry.add_tag(tenant_id, device_id, payload.key, payload.value, actor=principal.subject)
+
+
+@router.put("/devices/{device_id}/tags/{key}")
+async def update_tag(
+    device_id: UUID,
+    key: str,
+    payload: TagUpdate,
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("tag:write")),
+    container: Container = Depends(get_container),
+) -> list[dict[str, str]]:
+    return await container.registry.update_tag(tenant_id, device_id, key, payload.value, actor=principal.subject)
+
+
+@router.delete("/devices/{device_id}/tags/{key}")
+async def delete_tag(
+    device_id: UUID,
+    key: str,
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("tag:write")),
+    container: Container = Depends(get_container),
+) -> list[dict[str, str]]:
+    return await container.registry.delete_tag(tenant_id, device_id, key, actor=principal.subject)
 
 
 @router.get("/devices/{device_id}/tags")

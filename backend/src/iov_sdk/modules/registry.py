@@ -66,8 +66,27 @@ class RegistryService:
     async def get_vendor(self, tenant_id: UUID, vendor_id: UUID) -> dict[str, Any]:
         row = await self._repo.get_vendor(tenant_id, vendor_id)
         if row is None:
-            raise AppError(ErrorCode.INVALID_ARGUMENT, "厂商不存在", details={"vendorId": str(vendor_id)})
+            raise AppError(ErrorCode.VENDOR_NOT_FOUND, "厂商不存在", details={"vendorId": str(vendor_id)})
         return row
+
+    async def delete_vendor(self, tenant_id: UUID, vendor_id: UUID, *, actor: str) -> None:
+        await self.get_vendor(tenant_id, vendor_id)
+        used = await self._repo.count_device_models(tenant_id, vendor_id)
+        if used:
+            raise AppError(
+                ErrorCode.VENDOR_IN_USE,
+                "厂商下仍有设备型号，需先删除型号",
+                details={"vendorId": str(vendor_id), "deviceModels": used},
+            )
+        await self._repo.delete_vendor(tenant_id, vendor_id)
+        await self._audit.append(
+            tenant_id,
+            actor=actor,
+            action="vendor.delete",
+            target=f"vendor/{vendor_id}",
+            result="SUCCESS",
+            security_critical=True,
+        )
 
     # --------------------------------------------------------- device_model
     async def create_device_model(self, tenant_id: UUID, payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
@@ -98,6 +117,30 @@ class RegistryService:
         limit: int | None,
     ) -> tuple[list[dict[str, Any]], str | None]:
         return await self._repo.list_device_models(tenant_id, vendor_id, cursor, limit)
+
+    async def delete_device_model(self, tenant_id: UUID, model_id: UUID, *, actor: str) -> None:
+        if await self._repo.get_device_model(tenant_id, model_id) is None:
+            raise AppError(
+                ErrorCode.DEVICE_MODEL_NOT_FOUND,
+                "设备型号不存在",
+                details={"modelId": str(model_id)},
+            )
+        used = await self._repo.count_devices_for_model(tenant_id, model_id)
+        if used:
+            raise AppError(
+                ErrorCode.DEVICE_MODEL_IN_USE,
+                "设备型号仍被设备引用，需先删除设备",
+                details={"modelId": str(model_id), "devices": used},
+            )
+        await self._repo.delete_device_model(tenant_id, model_id)
+        await self._audit.append(
+            tenant_id,
+            actor=actor,
+            action="device_model.delete",
+            target=f"device_model/{model_id}",
+            result="SUCCESS",
+            security_critical=True,
+        )
 
     # --------------------------------------------------------------- device
     async def create_device(
@@ -241,6 +284,38 @@ class RegistryService:
 
     async def list_tags(self, tenant_id: UUID, device_id: UUID) -> list[dict[str, str]]:
         await self.get_device(tenant_id, device_id)
+        return await self._repo.list_tags(tenant_id, device_id)
+
+    async def update_tag(
+        self, tenant_id: UUID, device_id: UUID, key: str, value: str, *, actor: str
+    ) -> list[dict[str, str]]:
+        await self.get_device(tenant_id, device_id)
+        if not await self._repo.update_tag(tenant_id, device_id, key, value):
+            raise AppError(ErrorCode.TAG_NOT_FOUND, "标签不存在", details={"key": key})
+        await self._audit.append(
+            tenant_id,
+            actor=actor,
+            action="device.tag.update",
+            target=f"device/{device_id}",
+            result="SUCCESS",
+            security_critical=False,
+            after={"key": key, "value": value},
+        )
+        return await self._repo.list_tags(tenant_id, device_id)
+
+    async def delete_tag(self, tenant_id: UUID, device_id: UUID, key: str, *, actor: str) -> list[dict[str, str]]:
+        await self.get_device(tenant_id, device_id)
+        if not await self._repo.delete_tag(tenant_id, device_id, key):
+            raise AppError(ErrorCode.TAG_NOT_FOUND, "标签不存在", details={"key": key})
+        await self._audit.append(
+            tenant_id,
+            actor=actor,
+            action="device.tag.delete",
+            target=f"device/{device_id}",
+            result="SUCCESS",
+            security_critical=False,
+            before={"key": key},
+        )
         return await self._repo.list_tags(tenant_id, device_id)
 
     async def versions(self, tenant_id: UUID, device_id: UUID) -> dict[str, Any]:
