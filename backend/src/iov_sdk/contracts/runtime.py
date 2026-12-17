@@ -101,6 +101,35 @@ class CommandReplyOut(ApiModel):
     received_at: datetime
 
 
+class CommandReplyRecordOut(ApiModel):
+    """回执明细：保留设备原文、合并后状态与迟到标记，用于终态对账。"""
+
+    reply_id: UUID
+    reply_key: str
+    idempotency_key: str | None = None
+    reply_state: ReplyState
+    applied_state: CommandState
+    error: dict[str, Any] | None = None
+    device_ts: datetime | None = None
+    received_at: datetime
+    late_reply: bool = False
+
+
+class CommandAttemptOut(ApiModel):
+    """指令投递尝试：记录每次下发与回执合并的中间结果。"""
+
+    attempt: int
+    ts: datetime
+    error: dict[str, Any] | None = None
+    reply_state: ReplyState | None = None
+
+
+class CommandReplyDetailOut(ApiModel):
+    command: CommandOut
+    replies: list[CommandReplyRecordOut] = Field(default_factory=list)
+    attempts: list[CommandAttemptOut] = Field(default_factory=list)
+
+
 class PropertyWriteRequest(ApiModel):
     values: dict[str, Any] = Field(min_length=1)
     idempotency_key: str | None = Field(default=None, max_length=200)

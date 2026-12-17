@@ -23,14 +23,18 @@ from iov_sdk.api.serializers import (
     dump,
     event_out,
     subscription_out,
+    to_model,
 )
 from iov_sdk.contracts.common import Page
 from iov_sdk.contracts.governance import SubscriptionCreate, SubscriptionOut
 from iov_sdk.contracts.runtime import (
     AlarmListOut,
     AlarmPatch,
+    CommandAttemptOut,
     CommandCreate,
     CommandOut,
+    CommandReplyDetailOut,
+    CommandReplyRecordOut,
     DlqEntryOut,
     DlqListOut,
     DlqReplayBatchOut,
@@ -89,6 +93,22 @@ async def get_command(
     container: Container = Depends(get_container),
 ) -> CommandOut:
     return command_out(await container.command.get(tenant_id, command_id))
+
+
+@router.get("/commands/{command_id}/replies", response_model=CommandReplyDetailOut)
+async def get_command_replies(
+    command_id: UUID,
+    tenant_id: UUID = Depends(tenant_scope),
+    _: Principal = Depends(require_permission("command:read")),
+    container: Container = Depends(get_container),
+) -> CommandReplyDetailOut:
+    """命令回执独立详情：指令终态、回执原文与终态合并过程。"""
+    detail = await container.command.reply_detail(tenant_id, command_id)
+    return CommandReplyDetailOut(
+        command=command_out(detail["command"]),
+        replies=[to_model(CommandReplyRecordOut, row) for row in detail["replies"]],
+        attempts=[to_model(CommandAttemptOut, row) for row in detail["attempts"]],
+    )
 
 
 @router.post("/devices/{device_id}/commands/{command_id}/cancel", response_model=CommandOut)

@@ -373,3 +373,12 @@ class CommandService:
 
     async def attempts(self, command_id: UUID) -> list[dict[str, Any]]:
         return await self._repo.list_attempts(command_id)
+
+    async def reply_detail(self, tenant_id: UUID, command_id: UUID) -> dict[str, Any]:
+        """回执明细视图：指令终态 + 全部回执记录 + 投递尝试（终态合并过程）。"""
+        command = await self.get(tenant_id, command_id)
+        return {
+            "command": command,
+            "replies": await self._repo.list_replies(tenant_id, command_id),
+            "attempts": await self._repo.list_attempts(command_id),
+        }

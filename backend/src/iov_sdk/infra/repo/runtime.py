@@ -311,6 +311,18 @@ class CommandRepository:
         rows = await self._db.fetch("SELECT * FROM command_attempt WHERE command_id=$1 ORDER BY attempt", command_id)
         return [dict(row) for row in rows]
 
+    async def list_replies(self, tenant_id: UUID, command_id: UUID) -> list[dict[str, Any]]:
+        rows = await self._db.fetch(
+            """
+            SELECT * FROM command_reply
+            WHERE tenant_id=$1 AND command_id=$2
+            ORDER BY received_at, reply_id
+            """,
+            tenant_id,
+            command_id,
+        )
+        return [dict(row) for row in rows]
+
     async def transition(
         self,
         tenant_id: UUID,
