@@ -57,8 +57,16 @@ class TokenVerifier:
         self._jwks_expiry = now + self._settings.jwks_ttl_s
         return keys
 
+    @staticmethod
+    def _unverified_header(token: str) -> dict[str, Any]:
+        """畸形 token（分段/Base64 非法）必须按 401 处理，不能冒泡为 500。"""
+        try:
+            return jwt.get_unverified_header(token)
+        except jwt.PyJWTError as exc:
+            raise AppError(ErrorCode.AUTH_INVALID_TOKEN, "token 格式非法") from exc
+
     def _public_key_for(self, token: str, jwks: dict[str, Any], alg: str) -> Any:
-        header = jwt.get_unverified_header(token)
+        header = self._unverified_header(token)
         kid = header.get("kid")
         for key in jwks.get("keys", []):
             if key.get("alg") and key["alg"] != alg:
@@ -72,7 +80,7 @@ class TokenVerifier:
 
     async def _select_key(self, token: str) -> tuple[Any, str]:
         """按配置选择验签密钥：hs256 共享密钥 / jwks 公钥集 / auto 兼容旧链路。"""
-        header = jwt.get_unverified_header(token)
+        header = self._unverified_header(token)
         alg = str(header.get("alg") or "")
         if not alg or alg.upper() not in self._allowed_algorithms():
             raise AppError(
