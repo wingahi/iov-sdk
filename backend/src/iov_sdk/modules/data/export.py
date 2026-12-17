@@ -136,6 +136,10 @@ class ExportService:
             content_type = "application/json"
 
         key = f"exports/{tenant_id}/{task['task_id']}.{extension}"
+        current = await self._repo.get(tenant_id, task["task_id"])
+        if current is None or current["status"] == "CANCELED":
+            # 任务已被取消/删除：不再产出与上传对象，避免取消后仍生成产物
+            return
         await self._store.put_bytes(self._settings.s3_bucket_archive, key, body, content_type=content_type)
         url = await self._store.presigned_url(self._settings.s3_bucket_archive, key)
         await self._repo.update(
@@ -194,8 +198,50 @@ class ExportService:
     async def get(self, tenant_id: UUID, task_id: UUID) -> dict[str, Any]:
         task = await self._repo.get(tenant_id, task_id)
         if task is None:
-            raise AppError(ErrorCode.DEV_NOT_FOUND, "导出任务不存在", details={"taskId": str(task_id)})
+            raise AppError(ErrorCode.EXPORT_NOT_FOUND, "导出任务不存在", details={"taskId": str(task_id)})
         return task
+
+    async def cancel(self, tenant_id: UUID, task_id: UUID, *, actor: str) -> dict[str, Any]:
+        task = await self.get(tenant_id, task_id)
+        if task["status"] not in ("PENDING", "RUNNING") or not await self._repo.cancel(task_id):
+            raise AppError(
+                ErrorCode.EXPORT_INVALID_STATE,
+                "仅进行中的导出任务可取消",
+                details={"taskId": str(task_id), "status": task["status"]},
+            )
+        await self._audit.append(
+            tenant_id,
+            actor=actor,
+            action="export.cancel",
+            target=f"export/{task_id}",
+            result="SUCCESS",
+            security_critical=False,
+            before={"status": task["status"]},
+            after={"status": "CANCELED"},
+        )
+        return await self.get(tenant_id, task_id)
+
+    async def delete(self, tenant_id: UUID, task_id: UUID, *, actor: str) -> None:
+        task = await self.get(tenant_id, task_id)
+        if task["status"] in ("PENDING", "RUNNING"):
+            raise AppError(
+                ErrorCode.EXPORT_INVALID_STATE,
+                "进行中的导出任务需先取消再删除",
+                details={"taskId": str(task_id), "status": task["status"]},
+            )
+        object_key = task.get("object_key")
+        if object_key:
+            await self._store.delete(self._settings.s3_bucket_archive, object_key)
+        await self._repo.delete(task_id)
+        await self._audit.append(
+            tenant_id,
+            actor=actor,
+            action="export.delete",
+            target=f"export/{task_id}",
+            result="SUCCESS",
+            security_critical=False,
+            before={"status": task["status"], "objectKey": object_key},
+        )
 
     async def list_for_tenant(
         self, tenant_id: UUID, cursor: str | None, limit: int | None

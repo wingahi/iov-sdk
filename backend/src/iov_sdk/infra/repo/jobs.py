@@ -81,6 +81,20 @@ class ExportTaskRepository:
         )
         return [dict(row) for row in rows]
 
+    async def cancel(self, task_id: UUID) -> bool:
+        result = await self._db.execute(
+            """
+            UPDATE export_task SET status='CANCELED', updated_at=now()
+            WHERE task_id=$1 AND status IN ('PENDING','RUNNING')
+            """,
+            task_id,
+        )
+        return result.endswith("1")
+
+    async def delete(self, task_id: UUID) -> bool:
+        result = await self._db.execute("DELETE FROM export_task WHERE task_id=$1", task_id)
+        return result.endswith("1")
+
     async def update(
         self,
         task_id: UUID,

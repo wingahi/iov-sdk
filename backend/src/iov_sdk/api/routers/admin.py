@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 
 from iov_sdk.api.container import Container
 from iov_sdk.api.deps import (
@@ -62,6 +62,16 @@ async def get_tenant(
         raise AppError(ErrorCode.TENANT_MISMATCH, "跨租户访问被拒绝")
     row = await container.tenants.get(tenant_id)
     return tenant_out(row)
+
+
+@router.delete("/tenants/{tenant_id}", status_code=204)
+async def delete_tenant(
+    tenant_id: UUID,
+    principal: Principal = Depends(require_permission("tenant:delete")),
+    container: Container = Depends(get_container),
+) -> Response:
+    await container.tenants.delete(tenant_id, actor=principal.subject)
+    return Response(status_code=204)
 
 
 @router.get("/audit-logs", response_model=Page[AuditOut])
@@ -128,3 +138,25 @@ async def get_export(
     container: Container = Depends(get_container),
 ) -> ExportTaskOut:
     return to_model(ExportTaskOut, await container.exports.get(tenant_id, task_id))
+
+
+@router.post("/exports/{task_id}/cancel", response_model=ExportTaskOut)
+async def cancel_export(
+    task_id: UUID,
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("export:delete")),
+    container: Container = Depends(get_container),
+) -> ExportTaskOut:
+    task = await container.exports.cancel(tenant_id, task_id, actor=principal.subject)
+    return to_model(ExportTaskOut, task)
+
+
+@router.delete("/exports/{task_id}", status_code=204)
+async def delete_export(
+    task_id: UUID,
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("export:delete")),
+    container: Container = Depends(get_container),
+) -> Response:
+    await container.exports.delete(tenant_id, task_id, actor=principal.subject)
+    return Response(status_code=204)

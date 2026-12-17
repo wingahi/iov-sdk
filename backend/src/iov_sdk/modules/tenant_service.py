@@ -65,6 +65,28 @@ class TenantService:
         )
         return row
 
+    async def delete(self, tenant_id: UUID, *, actor: str) -> None:
+        row = await self._repo.get(tenant_id)
+        if row is None:
+            raise AppError(ErrorCode.TENANT_NOT_FOUND, "租户不存在", details={"tenantId": str(tenant_id)})
+        used = await self._repo.count_devices(tenant_id)
+        if used:
+            raise AppError(
+                ErrorCode.TENANT_IN_USE,
+                "租户下仍有设备，需先删除设备",
+                details={"tenantId": str(tenant_id), "devices": used},
+            )
+        await self._repo.delete(tenant_id)
+        await self._audit.append(
+            tenant_id,
+            actor=actor,
+            action="tenant.delete",
+            target=f"tenant/{tenant_id}",
+            result="SUCCESS",
+            security_critical=True,
+            before={"name": row["name"], "status": row["status"]},
+        )
+
     async def assert_active(self, tenant_id: UUID) -> dict[str, Any]:
         tenant = await self.get(tenant_id)
         if tenant["status"] != "ACTIVE":

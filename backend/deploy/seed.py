@@ -74,6 +74,7 @@ async def ensure_postgres(dsn: str) -> None:
             "012_inbound_webhook.sql",
             "013_api_credential_lifecycle.sql",
             "014_raw_consumption.sql",
+            "015_export_cancel.sql",
         ):
             path = MIGRATIONS / version
             await run_pg_sql(conn, path.read_text(encoding="utf-8"))
