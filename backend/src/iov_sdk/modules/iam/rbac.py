@@ -12,8 +12,10 @@ ALL_PERMISSIONS: frozenset[str] = frozenset(
     {
         "vendor:read",
         "vendor:write",
+        "vendor:delete",
         "device_model:read",
         "device_model:write",
+        "device_model:delete",
         "device:read",
         "device:write",
         "device:delete",
@@ -29,6 +31,7 @@ ALL_PERMISSIONS: frozenset[str] = frozenset(
         "model:read",
         "model:write",
         "model:publish",
+        "model:delete",
         "mapping:read",
         "mapping:write",
         "driver:read",
@@ -63,9 +66,11 @@ ALL_PERMISSIONS: frozenset[str] = frozenset(
         "edge:replay",
         "tenant:read",
         "tenant:write",
+        "tenant:delete",
         "audit:read",
         "export:create",
         "export:read",
+        "export:delete",
         "credential:read",
         "credential:write",
         "ingest:control",
@@ -79,7 +84,7 @@ _READ_ONLY = frozenset(perm for perm in ALL_PERMISSIONS if perm.endswith(":read"
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     Role.PLATFORM_ADMIN: frozenset({"*"}),
-    Role.TENANT_ADMIN: ALL_PERMISSIONS - {"tenant:write"},
+    Role.TENANT_ADMIN: ALL_PERMISSIONS - {"tenant:write", "tenant:delete"},
     Role.PLATFORM_OPS: _READ_ONLY
     | {
         "device:write",
@@ -99,6 +104,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         "alarm:write",
         "event_dlq:replay",
         "export:create",
+        "export:delete",
         "edge:write",
         "edge:ingest",
         "edge:replay",

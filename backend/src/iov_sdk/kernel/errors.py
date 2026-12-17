@@ -29,6 +29,16 @@ ERROR_SPECS: dict[str, ErrorSpec] = {
     "DEV_DUPLICATE": ErrorSpec(409, False, "device duplicate"),
     "DEV_OFFLINE": ErrorSpec(409, True, "device offline"),
     "DEV_INVALID_STATE": ErrorSpec(409, False, "device state does not allow this operation"),
+    "TAG_NOT_FOUND": ErrorSpec(404, False, "device tag not found"),
+    # 目录删除：被引用时拒绝删除，避免产生悬挂引用
+    "VENDOR_NOT_FOUND": ErrorSpec(404, False, "vendor not found"),
+    "VENDOR_IN_USE": ErrorSpec(409, False, "vendor is referenced by device models"),
+    "DEVICE_MODEL_NOT_FOUND": ErrorSpec(404, False, "device model not found"),
+    "DEVICE_MODEL_IN_USE": ErrorSpec(409, False, "device model is referenced by devices"),
+    "MODEL_NOT_FOUND": ErrorSpec(404, False, "model definition not found"),
+    "MODEL_IN_USE": ErrorSpec(409, False, "model version is published or referenced"),
+    "TENANT_NOT_FOUND": ErrorSpec(404, False, "tenant not found"),
+    "TENANT_IN_USE": ErrorSpec(409, False, "tenant still owns devices"),
     "EDGE_NOT_FOUND": ErrorSpec(404, False, "edge agent not found"),
     "DRV_LOAD_FAILED": ErrorSpec(500, True, "driver load failed"),
     "DRV_UNSUPPORTED": ErrorSpec(400, False, "driver or platform unsupported"),
@@ -56,6 +66,8 @@ ERROR_SPECS: dict[str, ErrorSpec] = {
     "CMD_REJECTED": ErrorSpec(409, False, "command rejected"),
     "CMD_EXPIRED": ErrorSpec(410, False, "command expired"),
     "CMD_REPLY_INVALID": ErrorSpec(400, False, "command reply invalid"),
+    "CMD_NOT_FOUND": ErrorSpec(404, False, "command not found"),
+    "CMD_REPLY_NOT_FOUND": ErrorSpec(404, False, "command reply not found"),
     "EVT_SCHEMA_INVALID": ErrorSpec(422, False, "event schema invalid"),
     "EVT_PAYLOAD_TOO_LARGE": ErrorSpec(413, False, "event payload too large"),
     # 事件死信查询与重放（《05》§1.9）
@@ -77,6 +89,8 @@ ERROR_SPECS: dict[str, ErrorSpec] = {
     "INBOUND_DELIVERY_NOT_FOUND": ErrorSpec(404, False, "inbound webhook delivery not found"),
     "QUERY_TIMEOUT": ErrorSpec(504, True, "query timed out"),
     "EXPORT_LIMIT_EXCEEDED": ErrorSpec(429, True, "export limit exceeded"),
+    "EXPORT_NOT_FOUND": ErrorSpec(404, False, "export task not found"),
+    "EXPORT_INVALID_STATE": ErrorSpec(409, False, "export task state does not allow this operation"),
     "CELL_MIGRATING": ErrorSpec(503, True, "cell migrating"),
     "CELL_STALE_EPOCH": ErrorSpec(409, False, "stale epoch write rejected"),
     "SCALE_BACKPRESSURE": ErrorSpec(429, True, "overloaded"),
@@ -99,6 +113,15 @@ class ErrorCode(StrEnum):
     DEV_DUPLICATE = "DEV_DUPLICATE"
     DEV_OFFLINE = "DEV_OFFLINE"
     DEV_INVALID_STATE = "DEV_INVALID_STATE"
+    TAG_NOT_FOUND = "TAG_NOT_FOUND"
+    VENDOR_NOT_FOUND = "VENDOR_NOT_FOUND"
+    VENDOR_IN_USE = "VENDOR_IN_USE"
+    DEVICE_MODEL_NOT_FOUND = "DEVICE_MODEL_NOT_FOUND"
+    DEVICE_MODEL_IN_USE = "DEVICE_MODEL_IN_USE"
+    MODEL_NOT_FOUND = "MODEL_NOT_FOUND"
+    MODEL_IN_USE = "MODEL_IN_USE"
+    TENANT_NOT_FOUND = "TENANT_NOT_FOUND"
+    TENANT_IN_USE = "TENANT_IN_USE"
     EDGE_NOT_FOUND = "EDGE_NOT_FOUND"
     DRV_LOAD_FAILED = "DRV_LOAD_FAILED"
     DRV_UNSUPPORTED = "DRV_UNSUPPORTED"
@@ -125,6 +148,8 @@ class ErrorCode(StrEnum):
     CMD_REJECTED = "CMD_REJECTED"
     CMD_EXPIRED = "CMD_EXPIRED"
     CMD_REPLY_INVALID = "CMD_REPLY_INVALID"
+    CMD_NOT_FOUND = "CMD_NOT_FOUND"
+    CMD_REPLY_NOT_FOUND = "CMD_REPLY_NOT_FOUND"
     EVT_SCHEMA_INVALID = "EVT_SCHEMA_INVALID"
     EVT_PAYLOAD_TOO_LARGE = "EVT_PAYLOAD_TOO_LARGE"
     DLQ_NOT_FOUND = "DLQ_NOT_FOUND"
@@ -144,6 +169,8 @@ class ErrorCode(StrEnum):
     INBOUND_DELIVERY_NOT_FOUND = "INBOUND_DELIVERY_NOT_FOUND"
     QUERY_TIMEOUT = "QUERY_TIMEOUT"
     EXPORT_LIMIT_EXCEEDED = "EXPORT_LIMIT_EXCEEDED"
+    EXPORT_NOT_FOUND = "EXPORT_NOT_FOUND"
+    EXPORT_INVALID_STATE = "EXPORT_INVALID_STATE"
     CELL_MIGRATING = "CELL_MIGRATING"
     CELL_STALE_EPOCH = "CELL_STALE_EPOCH"
     SCALE_BACKPRESSURE = "SCALE_BACKPRESSURE"
