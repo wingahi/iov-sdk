@@ -615,6 +615,19 @@ def test_auth_06(ctx: Context) -> None:
     check(response.headers.get("x-request-id") == rid, f"未回显 X-Request-Id: {response.headers}")
 
 
+@case("AUTH-07", "AUTH", "畸形 JWT 返回 401 而非 500", "P1")
+def test_auth_07(ctx: Context) -> None:
+    good = ctx.tokens["admin"]
+    bad_signature = good[:-1] + ("x" if good[-1] != "x" else "y")
+    for label, token in (
+        ("not-a-jwt", "not-a-jwt"),
+        ("bad-segments", "a.b.c"),
+        ("bad-signature", bad_signature),
+    ):
+        body = expect_error(ctx.client.get("/v1/vendors", token=token), 401, "AUTH_INVALID_TOKEN")
+        check(bool(body.get("requestId")), f"{label} 错误体缺少 requestId")
+
+
 @case("AKSK-01", "AKSK", "签发 AK/SK 并一次性返回 SK，列表/详情不回传")
 def test_aksk_01(ctx: Context) -> None:
     client = ctx.client
@@ -4273,7 +4286,10 @@ def test_rt_22(ctx: Context) -> None:
 def test_rt_23(ctx: Context) -> None:
     token = ctx.tokens["admin"]
     dlq_id = seeded_id("dlq:1")
-    listed = expect_status(ctx.client.get("/v1/event-dlq?limit=50", token=token), 200)
+    # 死信表会随重复联调累积，列表按 ts 倒序且分页有限，按 reason 过滤定位种子死信
+    listed = expect_status(
+        ctx.client.get("/v1/event-dlq?limit=50&reason=MAP_ENUM_UNKNOWN", token=token), 200
+    )
     items = listed.get("items") or []
     item = next((row for row in items if str(row.get("dlqId")) == dlq_id), None)
     check(item is not None, f"DLQ 列表未包含种子死信: {listed}")
@@ -4516,6 +4532,196 @@ def test_adm_08(ctx: Context) -> None:
         400,
         "INVALID_ARGUMENT",
     )
+
+
+@case("CAT-21", "CAT", "设备标签编辑与删除", "P1")
+def test_cat_21(ctx: Context) -> None:
+    token = ctx.tokens["admin"]
+    device_id = str(uuid.uuid4())
+    body = expect_status(
+        ctx.client.post(
+            "/v1/devices",
+            {
+                "deviceId": device_id,
+                "deviceKey": f"e2e-tag-crud-{RUN_ID}",
+                "driverId": DRIVER_ONVIF,
+                "modelId": ctx.state.need("deviceModelId"),
+            },
+            token=token,
+        ),
+        201,
+    )
+    check(str(body.get("deviceId")) == device_id, f"设备创建返回不符: {body}")
+    try:
+        added_response = ctx.client.post(
+            f"/v1/devices/{device_id}/tags", {"key": "e2e-tag", "value": "v1"}, token=token
+        )
+        check(
+            added_response.status == 200,
+            f"新增标签期望 200，实际 {added_response.status}: {added_response.snippet()}",
+        )
+        added = added_response.json
+        check(
+            isinstance(added, list)
+            and any(item.get("key") == "e2e-tag" and item.get("value") == "v1" for item in added),
+            f"新增标签未回显: {added}",
+        )
+        updated_response = ctx.client.put(
+            f"/v1/devices/{device_id}/tags/e2e-tag", {"value": "v2"}, token=token
+        )
+        check(
+            updated_response.status == 200,
+            f"编辑标签期望 200，实际 {updated_response.status}: {updated_response.snippet()}",
+        )
+        updated = updated_response.json
+        check(
+            any(item.get("key") == "e2e-tag" and item.get("value") == "v2" for item in updated),
+            f"标签编辑未生效: {updated}",
+        )
+        removed_response = ctx.client.delete(
+            f"/v1/devices/{device_id}/tags/e2e-tag", token=token
+        )
+        check(
+            removed_response.status == 200,
+            f"删除标签期望 200，实际 {removed_response.status}: {removed_response.snippet()}",
+        )
+        removed = removed_response.json
+        check(
+            all(item.get("key") != "e2e-tag" for item in removed),
+            f"标签删除未生效: {removed}",
+        )
+        expect_error(
+            ctx.client.delete(f"/v1/devices/{device_id}/tags/e2e-tag", token=token),
+            404,
+            "TAG_NOT_FOUND",
+        )
+    finally:
+        ctx.client.delete(f"/v1/devices/{device_id}", token=token)
+
+
+@case("CAT-22", "CAT", "厂商与设备型号删除及引用约束", "P1")
+def test_cat_22(ctx: Context) -> None:
+    token = ctx.tokens["admin"]
+    vendor = expect_status(
+        ctx.client.post("/v1/vendors", {"name": f"E2E 删除厂商 {RUN_ID}"}, token=token), 201
+    )
+    vendor_id = str(vendor["vendorId"])
+    model = expect_status(
+        ctx.client.post(
+            "/v1/device-models",
+            {
+                "vendorId": vendor_id,
+                "name": f"E2E 删除型号 {RUN_ID}",
+                "deviceType": "camera",
+                "protocol": "RTSP",
+                "modelVersion": "1.0.0",
+            },
+            token=token,
+        ),
+        201,
+    )
+    model_id = str(model["modelId"])
+    expect_error(
+        ctx.client.delete(f"/v1/vendors/{vendor_id}", token=token), 409, "VENDOR_IN_USE"
+    )
+    device_id = str(uuid.uuid4())
+    expect_status(
+        ctx.client.post(
+            "/v1/devices",
+            {
+                "deviceId": device_id,
+                "deviceKey": f"e2e-delete-ref-{RUN_ID}",
+                "driverId": DRIVER_ONVIF,
+                "modelId": model_id,
+            },
+            token=token,
+        ),
+        201,
+    )
+    expect_error(
+        ctx.client.delete(f"/v1/device-models/{model_id}", token=token),
+        409,
+        "DEVICE_MODEL_IN_USE",
+    )
+    expect_status(ctx.client.delete(f"/v1/devices/{device_id}", token=token), 200)
+    expect_status(ctx.client.delete(f"/v1/device-models/{model_id}", token=token), 204)
+    expect_status(ctx.client.delete(f"/v1/vendors/{vendor_id}", token=token), 204)
+    listed = expect_status(ctx.client.get("/v1/vendors?limit=200", token=token), 200)
+    check(
+        all(str(item.get("vendorId")) != vendor_id for item in listed.get("items") or []),
+        "删除后厂商仍在列表",
+    )
+
+
+@case("GOV-12", "GOV", "物模型草稿删除与已发布拒绝", "P1")
+def test_gov_12(ctx: Context) -> None:
+    token = ctx.tokens["admin"]
+    model_key = f"e2e.delete.model.{RUN_ID}"
+    expect_status(
+        ctx.client.post(
+            "/v1/models",
+            {
+                "modelId": model_key,
+                "productKey": f"e2edel{RUN_ID.replace('-', '')[:10]}",
+                "modelVersion": "1.0.0",
+                "schemaVersion": "1.0.0",
+                "properties": [],
+                "events": [],
+                "services": [],
+            },
+            token=token,
+        ),
+        201,
+    )
+    expect_status(ctx.client.delete(f"/v1/models/{model_key}", token=token), 204)
+    listed = expect_status(ctx.client.get("/v1/models?limit=200", token=token), 200)
+    check(
+        all(str(item.get("modelId")) != model_key for item in listed.get("items") or []),
+        "删除后物模型仍在列表",
+    )
+    published = next(
+        (item for item in listed.get("items") or [] if item.get("status") == "PUBLISHED"), None
+    )
+    check(published is not None, "缺少已发布物模型用于校验")
+    expect_error(
+        ctx.client.delete(f"/v1/models/{published['modelId']}", token=token),
+        409,
+        "MODEL_IN_USE",
+    )
+
+
+@case("ADM-09", "ADM", "导出任务取消与删除", "P1")
+def test_adm_09(ctx: Context) -> None:
+    client = ctx.client
+    token = ctx.tokens["admin"]
+    now = utc_now()
+    canceled_id = ""
+    for _ in range(3):
+        task = expect_status(
+            client.post(
+                "/v1/exports",
+                {
+                    "dataType": "devices",
+                    "format": "json",
+                    "fromTime": iso_z(now - timedelta(days=1)),
+                    "toTime": iso_z(now),
+                    "deviceIds": [],
+                },
+                token=token,
+            ),
+            201,
+        )
+        task_id = str(task["taskId"])
+        response = client.post(f"/v1/exports/{task_id}/cancel", token=token)
+        if response.status == 200:
+            check(response.json.get("status") == "CANCELED", f"取消后状态不符: {response.snippet()}")
+            canceled_id = task_id
+            break
+        # 后台任务已先完成时删除后重试，保证用例确定性
+        client.delete(f"/v1/exports/{task_id}", token=token)
+    check(bool(canceled_id), "未能在任务完成前完成取消（重试 3 次）")
+    expect_status(client.delete(f"/v1/exports/{canceled_id}", token=token), 204)
+    expect_error(client.get(f"/v1/exports/{canceled_id}", token=token), 404, "EXPORT_NOT_FOUND")
 
 
 # ---------------------------------------------------------------------------
