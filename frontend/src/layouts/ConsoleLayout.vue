@@ -111,6 +111,14 @@ const groups: Array<{ title: string; items: MenuItem[] }> = [
       { name: 'models', label: 'nav.models', perm: 'model:read' },
       { name: 'mappings', label: 'nav.mappings', perm: 'mapping:read' },
       { name: 'drivers', label: 'nav.drivers', perm: 'driver:read' },
+      { name: 'driver-instances', label: 'nav.driverInstances', perm: 'driver:read' },
+    ],
+  },
+  {
+    title: 'nav.access',
+    items: [
+      { name: 'gateways', label: 'nav.gateways', perm: 'gateway:read' },
+      { name: 'edges', label: 'nav.edges', perm: 'edge:read' },
     ],
   },
   {
@@ -140,6 +148,9 @@ const visibleGroups = computed(() =>
 const activeMenu = computed(() => {
   if (route.name === 'device-detail') return 'devices'
   if (route.name === 'mapping-debug') return 'mappings'
+  if (route.name === 'driver-instance-detail') return 'driver-instances'
+  if (route.name === 'gateway-detail') return 'gateways'
+  if (route.name === 'edge-detail') return 'edges'
   return String(route.name ?? '')
 })
 

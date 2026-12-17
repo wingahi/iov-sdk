@@ -475,3 +475,205 @@ export interface ReadyState {
   routingTableVersion: number
   routingCacheAgeSeconds: number
 }
+
+export interface Gateway {
+  gatewayId: string
+  tenantId: string
+  name: string
+  protocol: string
+  status: string
+  config: Record<string, unknown>
+  description: string
+  lastError: string | null
+  lastStartedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface GatewayHealth {
+  gatewayId: string
+  protocol: string
+  status: string
+  connections: number
+  lastError: string | null
+  startedAt: string | null
+  stats: Record<string, unknown>
+}
+
+export interface GatewayConnection {
+  connectionId: string
+  gatewayId: string
+  deviceId: string | null
+  deviceKey: string
+  state: string
+  remoteAddr: string
+  sessionId: string
+  connectedAt: string | null
+  lastSeenAt: string | null
+  metrics: Record<string, unknown>
+}
+
+export interface GatewayPoint {
+  pointId: string
+  gatewayId: string
+  tenantId: string
+  protocol: string
+  source: string
+  target: string
+  dataType: string
+  scale: number
+  offset: number
+  unit: string | null
+  enumMap: Record<string, string>
+  writable: boolean
+  deviceId: string | null
+  deviceKey: string
+  metadata: Record<string, unknown>
+  createdAt: string
+  updatedAt: string
+}
+
+export interface GatewayCreate {
+  name: string
+  protocol: string
+  config?: Record<string, unknown>
+  description?: string
+}
+
+export interface GatewayUpdate {
+  name?: string
+  config?: Record<string, unknown>
+  description?: string
+}
+
+export interface EdgeThresholdRule {
+  ruleId?: string | null
+  field: string
+  op: string
+  threshold: number
+  code: string
+  level: AlertLevel
+  message?: string | null
+}
+
+export interface EdgeAgent {
+  tenantId: string
+  edgeId: string
+  name: string | null
+  cellId: string | null
+  siteId: string | null
+  status: string
+  thresholdRules: EdgeThresholdRule[]
+  spoolMaxDays: number
+  spoolMaxDiskRatio: number
+  lastSeenAt: string | null
+  lastIngestAt: string | null
+  lastFlushAt: string | null
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+export interface EdgeStatus {
+  edgeId: string
+  spoolCount: number
+  spoolUsageRatio: number
+  spoolOldestTs: string | null
+  spoolMaxAttempts: number
+  byPriority: Record<string, Record<string, unknown>>
+  lastSeenAt: string | null
+  lastIngestAt: string | null
+  lastFlushAt: string | null
+}
+
+export interface EdgeAgentUpsert {
+  name?: string
+  cellId?: string
+  siteId?: string
+  status?: 'ACTIVE' | 'OFFLINE' | 'DISABLED'
+  thresholdRules?: EdgeThresholdRule[]
+  spoolMaxDays?: number
+  spoolMaxDiskRatio?: number
+}
+
+export interface DriverInstance {
+  instanceId: string
+  driverId: string
+  version: string
+  cellId: string
+  state: string
+  containerId: string | null
+  restartCount: number
+  imageDigest: string | null
+  ipcSocket: string | null
+  lastHealth: Record<string, unknown> | null
+  lastError: string | null
+  startedAt: string | null
+  stoppedAt: string | null
+  updatedAt: string | null
+}
+
+export interface DriverInstanceList {
+  items: DriverInstance[]
+}
+
+export interface DriverHealthPoint {
+  ts: string
+  state: string
+  metrics: Record<string, unknown>
+  restarts: number
+}
+
+export interface DriverHealth {
+  instanceId: string
+  driverId: string
+  state: string
+  circuitState: string
+  restarts: number
+  lastHealth: Record<string, unknown>
+  updatedAt: string | null
+  history: DriverHealthPoint[]
+}
+
+export interface DriverInstanceStart {
+  version?: string | null
+  cellId?: string | null
+  config?: Record<string, unknown>
+  credential?: string | null
+}
+
+export interface DriverInvokeResult {
+  instanceId: string
+  method: string
+  result: unknown
+}
+
+export interface DriverConfigPushResult {
+  instanceId: string
+  collectionIntervalS: number
+  result: unknown
+}
+
+export interface CommandAttempt {
+  attempt: number
+  ts: string
+  error: Record<string, unknown> | null
+  replyState: string | null
+}
+
+export interface CommandReplyRecord {
+  replyId: string
+  replyKey: string
+  idempotencyKey: string | null
+  replyState: string
+  appliedState: CommandState
+  error: Record<string, unknown> | null
+  deviceTs: string | null
+  receivedAt: string
+  lateReply: boolean
+}
+
+export interface CommandReplyDetail {
+  command: Command
+  replies: CommandReplyRecord[]
+  attempts: CommandAttempt[]
+}

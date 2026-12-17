@@ -82,6 +82,48 @@ const routes: RouteRecordRaw[] = [
         meta: { titleKey: 'nav.drivers', perm: 'driver:read' },
       },
       {
+        path: 'driver-instances',
+        name: 'driver-instances',
+        component: () => import('@/views/governance/DriverInstanceListView.vue'),
+        meta: { titleKey: 'nav.driverInstances', perm: 'driver:read' },
+      },
+      {
+        path: 'driver-instances/:instanceId',
+        name: 'driver-instance-detail',
+        component: () => import('@/views/governance/DriverInstanceDetailView.vue'),
+        meta: { titleKey: 'nav.driverInstances', perm: 'driver:read' },
+      },
+      {
+        path: 'gateways',
+        name: 'gateways',
+        component: () => import('@/views/runtime/GatewayListView.vue'),
+        meta: { titleKey: 'nav.gateways', perm: 'gateway:read' },
+      },
+      {
+        path: 'gateways/:gatewayId',
+        name: 'gateway-detail',
+        component: () => import('@/views/runtime/GatewayDetailView.vue'),
+        meta: { titleKey: 'nav.gateways', perm: 'gateway:read' },
+      },
+      {
+        path: 'edges',
+        name: 'edges',
+        component: () => import('@/views/runtime/EdgeListView.vue'),
+        meta: { titleKey: 'nav.edges', perm: 'edge:read' },
+      },
+      {
+        path: 'edges/:edgeId',
+        name: 'edge-detail',
+        component: () => import('@/views/runtime/EdgeDetailView.vue'),
+        meta: { titleKey: 'nav.edges', perm: 'edge:read' },
+      },
+      {
+        path: 'commands/:commandId',
+        name: 'command-detail',
+        component: () => import('@/views/runtime/CommandDetailView.vue'),
+        meta: { titleKey: 'commandDetail.title', perm: 'command:read' },
+      },
+      {
         path: 'alarms',
         name: 'alarms',
         component: () => import('@/views/runtime/AlarmListView.vue'),

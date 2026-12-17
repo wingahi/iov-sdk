@@ -4,6 +4,7 @@ import type {
   AlarmPatch,
   Command,
   CommandCreate,
+  CommandReplyDetail,
   EventList,
   Page,
   PropertyRead,
@@ -29,6 +30,9 @@ export const runtimeApi = {
     http.get<Page<Command>>(`/v1/devices/${deviceId}/commands`, query),
 
   getCommand: (commandId: string) => http.get<Command>(`/v1/commands/${commandId}`),
+
+  getCommandReplies: (commandId: string) =>
+    http.get<CommandReplyDetail>(`/v1/commands/${commandId}/replies`),
 
   cancelCommand: (deviceId: string, commandId: string) =>
     http.post<Command>(`/v1/devices/${deviceId}/commands/${commandId}/cancel`),
