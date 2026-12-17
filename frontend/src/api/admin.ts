@@ -6,6 +6,8 @@ export const adminApi = {
 
   getTenant: (tenantId: string) => http.get<Tenant>(`/v1/tenants/${tenantId}`),
 
+  deleteTenant: (tenantId: string) => http.delete<void>(`/v1/tenants/${tenantId}`),
+
   createTenant: (payload: {
     name: string
     status: 'ACTIVE' | 'SUSPENDED'
@@ -31,4 +33,8 @@ export const adminApi = {
     http.get<Page<ExportTask>>('/v1/exports', query),
 
   getExport: (taskId: string) => http.get<ExportTask>(`/v1/exports/${taskId}`),
+
+  cancelExport: (taskId: string) => http.post<ExportTask>(`/v1/exports/${taskId}/cancel`),
+
+  deleteExport: (taskId: string) => http.delete<void>(`/v1/exports/${taskId}`),
 }

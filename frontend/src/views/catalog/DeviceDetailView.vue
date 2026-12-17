@@ -153,8 +153,17 @@
           <el-table-column :label="t('deviceDetail.timeout')" width="170">
             <template #default="{ row }">{{ formatTime(row.expiresAt) }}</template>
           </el-table-column>
-          <el-table-column :label="t('common.actions')" width="120" fixed="right">
+          <el-table-column :label="t('common.actions')" width="200" fixed="right">
             <template #default="{ row }">
+              <el-button
+                v-perm="'command:read'"
+                link
+                type="primary"
+                size="small"
+                @click="router.push(`/commands/${row.commandId}`)"
+              >
+                {{ t('commandDetail.replyDetailShort') }}
+              </el-button>
               <el-button
                 v-perm="'command:cancel'"
                 link
@@ -179,6 +188,16 @@
         <el-table v-loading="loading" :data="tags" stripe size="small" border>
           <el-table-column prop="key" :label="t('devices.tagKey')" min-width="200" />
           <el-table-column prop="value" :label="t('devices.tagValue')" min-width="260" />
+          <el-table-column :label="t('common.actions')" width="140" fixed="right">
+            <template #default="{ row }">
+              <el-button v-perm="'tag:write'" link type="primary" size="small" @click="openTagEdit(row)">
+                {{ t('common.edit') }}
+              </el-button>
+              <el-button v-perm="'tag:write'" link type="danger" size="small" @click="deleteTag(row)">
+                {{ t('common.delete') }}
+              </el-button>
+            </template>
+          </el-table-column>
         </el-table>
       </el-tab-pane>
 
@@ -275,6 +294,19 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="tagEditDialog" :title="t('devices.editTag')" width="480px">
+      <el-form label-width="110px">
+        <el-form-item :label="t('devices.tagKey')"><el-input :model-value="tagEditForm.key" disabled /></el-form-item>
+        <el-form-item :label="t('devices.tagValue')" required>
+          <el-input v-model="tagEditForm.value" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="tagEditDialog = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="saveTagEdit">{{ t('common.save') }}</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="connectivityDialog" :title="t('deviceDetail.connectivityResult')" width="560px">
       <pre class="json-block">{{ pretty(connectivity) }}</pre>
     </el-dialog>
@@ -328,6 +360,7 @@ const replaceDialog = ref(false)
 const writeDialog = ref(false)
 const commandDialog = ref(false)
 const tagDialog = ref(false)
+const tagEditDialog = ref(false)
 const connectivityDialog = ref(false)
 const connectivity = ref<unknown>(null)
 
@@ -351,6 +384,7 @@ const replaceForm = reactive({
 const writeForm = reactive({ values: '{}', idempotencyKey: '' })
 const commandForm = reactive({ service: '', params: '{}', timeoutMs: 5000, idempotencyKey: '' })
 const tagForm = reactive({ key: '', value: '' })
+const tagEditForm = reactive({ key: '', value: '' })
 
 function statusType(status: string): 'success' | 'warning' | 'danger' | 'info' | 'primary' {
   if (status === 'ACTIVE') return 'success'
@@ -630,6 +664,39 @@ async function addTag(): Promise<void> {
     ElMessage.error((err as Error).message)
   } finally {
     saving.value = false
+  }
+}
+
+function openTagEdit(row: any): void {
+  tagEditForm.key = row.key
+  tagEditForm.value = row.value
+  tagEditDialog.value = true
+}
+
+async function saveTagEdit(): Promise<void> {
+  if (!tagEditForm.value.trim()) {
+    ElMessage.warning(t('common.required'))
+    return
+  }
+  saving.value = true
+  try {
+    tags.value = await catalogApi.updateTag(deviceId, tagEditForm.key, tagEditForm.value.trim())
+    tagEditDialog.value = false
+    ElMessage.success(t('common.success'))
+  } catch (err) {
+    ElMessage.error((err as Error).message)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function deleteTag(row: any): Promise<void> {
+  try {
+    const reason = await requireReason(t('common.delete'), t('devices.deleteTagConfirm'))
+    tags.value = await catalogApi.deleteTag(deviceId, row.key)
+    ElMessage.success(`${t('common.success')} (${reason})`)
+  } catch (err) {
+    if (err instanceof Error && err.message) ElMessage.error(err.message)
   }
 }
 

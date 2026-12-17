@@ -29,9 +29,12 @@
       <el-table-column :label="t('common.createdAt')" width="180">
         <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column :label="t('common.actions')" width="100" fixed="right">
+      <el-table-column :label="t('common.actions')" width="150" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" size="small" @click="showDetail(row)">{{ t('common.detail') }}</el-button>
+          <el-button v-perm="'tenant:delete'" link type="danger" size="small" @click="remove(row)">
+            {{ t('common.delete') }}
+          </el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -71,6 +74,7 @@ import { ElMessage } from 'element-plus'
 import { adminApi } from '@/api/admin'
 import type { Tenant } from '@/api/types'
 import { formatTime, pretty } from '@/utils/format'
+import { requireReason } from '@/utils/confirm'
 
 const { t } = useI18n()
 
@@ -145,6 +149,17 @@ async function createTenant(): Promise<void> {
 function showDetail(row: any): void {
   detail.value = row
   detailDialog.value = true
+}
+
+async function remove(row: any): Promise<void> {
+  try {
+    const reason = await requireReason(t('common.delete'), t('tenants.deleteConfirm'))
+    await adminApi.deleteTenant(row.tenantId)
+    ElMessage.success(`${t('common.success')} (${reason})`)
+    await load()
+  } catch (err) {
+    if (err instanceof Error && err.message) ElMessage.error(err.message)
+  }
 }
 
 onMounted(() => void load())

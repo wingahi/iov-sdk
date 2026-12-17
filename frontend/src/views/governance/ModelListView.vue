@@ -25,12 +25,23 @@
       <el-table-column :label="t('common.updatedAt')" width="180">
         <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column :label="t('common.actions')" width="260" fixed="right">
+      <el-table-column :label="t('common.actions')" width="300" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" size="small" @click="showDetail(row)">{{ t('common.detail') }}</el-button>
           <el-button link type="primary" size="small" @click="showVersions(row)">{{ t('models.versions') }}</el-button>
           <el-button v-perm="'model:publish'" link type="warning" size="small" @click="publish(row)">
             {{ t('models.publish') }}
+          </el-button>
+          <el-button
+            v-perm="'model:delete'"
+            link
+            type="danger"
+            size="small"
+            :disabled="row.status !== 'DRAFT'"
+            :title="row.status === 'DRAFT' ? '' : t('models.deleteDraftOnly')"
+            @click="remove(row)"
+          >
+            {{ t('common.delete') }}
           </el-button>
         </template>
       </el-table-column>
@@ -209,6 +220,17 @@ async function publish(row: any): Promise<void> {
 function showDetail(row: any): void {
   detail.value = row
   detailDialog.value = true
+}
+
+async function remove(row: any): Promise<void> {
+  try {
+    const reason = await requireReason(t('common.delete'), t('models.deleteConfirm'))
+    await governanceApi.deleteModel(row.modelId)
+    ElMessage.success(`${t('common.success')} (${reason})`)
+    await load(true)
+  } catch (err) {
+    if (err instanceof Error && err.message) ElMessage.error(err.message)
+  }
 }
 
 async function showVersions(row: any): Promise<void> {

@@ -24,9 +24,12 @@
       <el-table-column :label="t('common.createdAt')" width="180">
         <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column :label="t('common.actions')" width="100" fixed="right">
+      <el-table-column :label="t('common.actions')" width="150" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" size="small" @click="showDetail(row)">{{ t('common.detail') }}</el-button>
+          <el-button v-perm="'vendor:delete'" link type="danger" size="small" @click="remove(row)">
+            {{ t('common.delete') }}
+          </el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -69,6 +72,7 @@ import { ElMessage } from 'element-plus'
 import { catalogApi } from '@/api/catalog'
 import type { Vendor } from '@/api/types'
 import { formatTime, parseJson, pretty, splitList } from '@/utils/format'
+import { requireReason } from '@/utils/confirm'
 
 const { t } = useI18n()
 
@@ -151,6 +155,17 @@ async function createVendor(): Promise<void> {
 function showDetail(row: any): void {
   detail.value = row
   detailDialog.value = true
+}
+
+async function remove(row: any): Promise<void> {
+  try {
+    const reason = await requireReason(t('common.delete'), t('vendors.deleteConfirm'))
+    await catalogApi.deleteVendor(row.vendorId)
+    ElMessage.success(`${t('common.success')} (${reason})`)
+    await load(true)
+  } catch (err) {
+    if (err instanceof Error && err.message) ElMessage.error(err.message)
+  }
 }
 
 onMounted(() => void load(true))

@@ -26,7 +26,7 @@
       <el-table-column :label="t('common.updatedAt')" width="180">
         <template #default="{ row }">{{ formatTime(row.updatedAt) }}</template>
       </el-table-column>
-      <el-table-column :label="t('common.actions')" width="200" fixed="right">
+      <el-table-column :label="t('common.actions')" width="280" fixed="right">
         <template #default="{ row }">
           <el-button
             v-perm="'export:read'"
@@ -39,6 +39,26 @@
             {{ t('exports.download') }}
           </el-button>
           <el-button link type="primary" size="small" @click="showDetail(row)">{{ t('common.detail') }}</el-button>
+          <el-button
+            v-if="row.status === 'PENDING' || row.status === 'RUNNING'"
+            v-perm="'export:delete'"
+            link
+            type="warning"
+            size="small"
+            @click="cancelTask(row)"
+          >
+            {{ t('exports.cancelTask') }}
+          </el-button>
+          <el-button
+            v-else
+            v-perm="'export:delete'"
+            link
+            type="danger"
+            size="small"
+            @click="remove(row)"
+          >
+            {{ t('common.delete') }}
+          </el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -63,6 +83,7 @@ import { ElMessage } from 'element-plus'
 import { adminApi } from '@/api/admin'
 import type { ExportTask } from '@/api/types'
 import { formatTime, pretty } from '@/utils/format'
+import { requireReason } from '@/utils/confirm'
 
 const { t } = useI18n()
 
@@ -82,6 +103,7 @@ function statusType(status: string): 'success' | 'warning' | 'danger' | 'info' |
   if (status === 'COMPLETED') return 'success'
   if (status === 'FAILED') return 'danger'
   if (status === 'RUNNING') return 'primary'
+  if (status === 'CANCELED') return 'info'
   return 'warning'
 }
 
@@ -112,6 +134,27 @@ function download(row: any): void {
     return
   }
   window.open(row.downloadUrl, '_blank', 'noopener')
+}
+
+async function cancelTask(row: any): Promise<void> {
+  try {
+    await adminApi.cancelExport(row.taskId)
+    ElMessage.success(t('exports.canceled'))
+    await load(true)
+  } catch (err) {
+    if (err instanceof Error && err.message) ElMessage.error(err.message)
+  }
+}
+
+async function remove(row: any): Promise<void> {
+  try {
+    const reason = await requireReason(t('common.delete'), t('exports.deleteConfirm'))
+    await adminApi.deleteExport(row.taskId)
+    ElMessage.success(`${t('common.success')} (${reason})`)
+    await load(true)
+  } catch (err) {
+    if (err instanceof Error && err.message) ElMessage.error(err.message)
+  }
 }
 
 function schedule(): void {

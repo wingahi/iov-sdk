@@ -42,7 +42,14 @@
           <el-button v-perm="'mapping:write'" link type="primary" size="small" @click="validate(row)">
             {{ t('common.validate') }}
           </el-button>
-          <el-button v-perm="'mapping:write'" link type="danger" size="small" @click="remove(row)">
+          <el-button
+            v-if="row.status === 'DRAFT'"
+            v-perm="'mapping:write'"
+            link
+            type="danger"
+            size="small"
+            @click="remove(row)"
+          >
             {{ t('common.delete') }}
           </el-button>
         </template>
