@@ -285,6 +285,238 @@ async def verify_http(settings: Settings, tenant_id: str) -> None:
         await verify_pagination(client, headers)
 
 
+async def verify_delete_admin(settings: Settings, tenant_id: str) -> None:
+    """删除/取消能力与畸形 JWT 回归：vendor/device_model/model/tenant/tag/export（《05》§4.3）。"""
+    from iov_sdk.infra.objectstore import ObjectStore
+
+    headers = {"Authorization": f"Bearer {make_token(settings, tenant_id)}"}
+    suffix = uuid4().hex[:8]
+    async with httpx.AsyncClient(base_url=BASE_URL, timeout=30.0) as client:
+        good = make_token(settings, tenant_id)
+        bad_signature = good[:-1] + ("x" if good[-1] != "x" else "y")
+        for label, token in (
+            ("not-a-jwt", "not-a-jwt"),
+            ("bad-segments", "a.b.c"),
+            ("bad-signature", bad_signature),
+        ):
+            response = await client.get("/v1/devices", headers={"Authorization": f"Bearer {token}"})
+            body = response.json() if response.status_code == 401 else {}
+            check(
+                response.status_code == 401 and body.get("code") == "AUTH_INVALID_TOKEN",
+                f"malformed jwt {label} -> {response.status_code}, code={body.get('code')}",
+            )
+
+        driver_id = str(uuid5(NAMESPACE_URL, "iov-seed:driver:onvif"))
+        seed_model_id = str(uuid5(NAMESPACE_URL, "iov-seed:dm:cam-4k"))
+
+        # 设备标签编辑与删除
+        device_id = str(uuid4())
+        device = await client.post(
+            "/v1/devices",
+            headers=headers,
+            json={
+                "deviceId": device_id,
+                "deviceKey": f"verify-tag-{suffix}",
+                "driverId": driver_id,
+                "modelId": seed_model_id,
+            },
+        )
+        check(device.status_code == 201, f"create tag device -> {device.status_code}")
+        try:
+            added = await client.post(
+                f"/v1/devices/{device_id}/tags", headers=headers, json={"key": "verify-tag", "value": "v1"}
+            )
+            added_body = added.json() if added.status_code == 200 else []
+            check(
+                added.status_code == 200 and any(item.get("value") == "v1" for item in added_body),
+                f"add tag -> {added.status_code}",
+            )
+            updated = await client.put(
+                f"/v1/devices/{device_id}/tags/verify-tag", headers=headers, json={"value": "v2"}
+            )
+            updated_body = updated.json() if updated.status_code == 200 else []
+            check(
+                updated.status_code == 200
+                and any(item.get("key") == "verify-tag" and item.get("value") == "v2" for item in updated_body),
+                f"update tag -> {updated.status_code}",
+            )
+            removed = await client.delete(f"/v1/devices/{device_id}/tags/verify-tag", headers=headers)
+            removed_body = removed.json() if removed.status_code == 200 else []
+            check(
+                removed.status_code == 200
+                and all(item.get("key") != "verify-tag" for item in removed_body),
+                f"delete tag -> {removed.status_code}",
+            )
+            missing = await client.delete(f"/v1/devices/{device_id}/tags/verify-tag", headers=headers)
+            missing_body = missing.json() if missing.status_code == 404 else {}
+            check(
+                missing.status_code == 404 and missing_body.get("code") == "TAG_NOT_FOUND",
+                f"delete missing tag -> {missing.status_code}, code={missing_body.get('code')}",
+            )
+        finally:
+            await client.delete(f"/v1/devices/{device_id}", headers=headers)
+
+        # 厂商 / 设备型号删除与被引用约束
+        vendor = await client.post(
+            "/v1/vendors", headers=headers, json={"name": f"verify-delete-vendor-{suffix}"}
+        )
+        vendor_body = vendor.json() if vendor.status_code == 201 else {}
+        vendor_id = vendor_body.get("vendorId")
+        check(vendor.status_code == 201 and bool(vendor_id), f"create delete vendor -> {vendor.status_code}")
+        model = await client.post(
+            "/v1/device-models",
+            headers=headers,
+            json={
+                "vendorId": vendor_id,
+                "name": f"verify-delete-model-{suffix}",
+                "deviceType": "camera",
+                "protocol": "RTSP",
+                "modelVersion": "1.0.0",
+            },
+        )
+        model_body = model.json() if model.status_code == 201 else {}
+        model_id = model_body.get("modelId")
+        check(model.status_code == 201 and bool(model_id), f"create delete device model -> {model.status_code}")
+        blocked_vendor = await client.delete(f"/v1/vendors/{vendor_id}", headers=headers)
+        blocked_vendor_body = blocked_vendor.json() if blocked_vendor.status_code == 409 else {}
+        check(
+            blocked_vendor.status_code == 409 and blocked_vendor_body.get("code") == "VENDOR_IN_USE",
+            f"delete vendor in use -> {blocked_vendor.status_code}, code={blocked_vendor_body.get('code')}",
+        )
+        bound_device_id = str(uuid4())
+        bound = await client.post(
+            "/v1/devices",
+            headers=headers,
+            json={
+                "deviceId": bound_device_id,
+                "deviceKey": f"verify-delete-device-{suffix}",
+                "driverId": driver_id,
+                "modelId": model_id,
+            },
+        )
+        check(bound.status_code == 201, f"create bound device -> {bound.status_code}")
+        blocked_model = await client.delete(f"/v1/device-models/{model_id}", headers=headers)
+        blocked_model_body = blocked_model.json() if blocked_model.status_code == 409 else {}
+        check(
+            blocked_model.status_code == 409 and blocked_model_body.get("code") == "DEVICE_MODEL_IN_USE",
+            f"delete device model in use -> {blocked_model.status_code}, code={blocked_model_body.get('code')}",
+        )
+        await client.delete(f"/v1/devices/{bound_device_id}", headers=headers)
+        deleted_model = await client.delete(f"/v1/device-models/{model_id}", headers=headers)
+        check(deleted_model.status_code == 204, f"delete device model -> {deleted_model.status_code}")
+        deleted_vendor = await client.delete(f"/v1/vendors/{vendor_id}", headers=headers)
+        check(deleted_vendor.status_code == 204, f"delete vendor -> {deleted_vendor.status_code}")
+        vendors = await client.get("/v1/vendors", headers=headers, params={"limit": 200})
+        check(
+            all(str(item.get("vendorId")) != vendor_id for item in vendors.json().get("items", [])),
+            "deleted vendor still listed",
+        )
+
+        # 物模型删除（仅草稿）
+        model_key = f"verify-delete-model-{suffix}"
+        created_model = await client.post(
+            "/v1/models",
+            headers=headers,
+            json={
+                "modelId": model_key,
+                "productKey": f"verify{suffix}",
+                "modelVersion": "1.0.0",
+                "schemaVersion": "1.0.0",
+                "properties": [],
+                "events": [],
+                "services": [],
+            },
+        )
+        check(created_model.status_code == 201, f"create draft model -> {created_model.status_code}")
+        deleted_model_def = await client.delete(f"/v1/models/{model_key}", headers=headers)
+        check(deleted_model_def.status_code == 204, f"delete draft model -> {deleted_model_def.status_code}")
+        models = await client.get("/v1/models", headers=headers, params={"limit": 200})
+        check(
+            all(str(item.get("modelId")) != model_key for item in models.json().get("items", [])),
+            "deleted model still listed",
+        )
+
+        # 租户删除
+        tenant = await client.post(
+            "/v1/tenants", headers=headers, json={"name": f"verify-delete-tenant-{suffix}"}
+        )
+        tenant_body = tenant.json() if tenant.status_code == 201 else {}
+        new_tenant_id = tenant_body.get("tenantId")
+        check(tenant.status_code == 201 and bool(new_tenant_id), f"create delete tenant -> {tenant.status_code}")
+        deleted_tenant = await client.delete(f"/v1/tenants/{new_tenant_id}", headers=headers)
+        check(deleted_tenant.status_code == 204, f"delete tenant -> {deleted_tenant.status_code}")
+        tenants = await client.get("/v1/tenants", headers=headers)
+        check(
+            all(str(item.get("tenantId")) != new_tenant_id for item in tenants.json().get("items", [])),
+            "deleted tenant still listed",
+        )
+
+        # 导出任务取消与删除（对象回收）
+        db = Postgres(settings)
+        await db.connect()
+        store = ObjectStore(settings)
+        running_id = uuid4()
+        completed_id = uuid4()
+        object_key = f"exports/{tenant_id}/{completed_id}.json"
+        try:
+            await db.execute(
+                """
+                INSERT INTO export_task (task_id, tenant_id, data_type, format, request, status)
+                VALUES ($1,$2,'devices','json',$3,'RUNNING')
+                """,
+                running_id,
+                UUID(tenant_id),
+                {},
+            )
+            delete_running = await client.delete(f"/v1/exports/{running_id}", headers=headers)
+            delete_running_body = delete_running.json() if delete_running.status_code == 409 else {}
+            check(
+                delete_running.status_code == 409
+                and delete_running_body.get("code") == "EXPORT_INVALID_STATE",
+                f"delete running export -> {delete_running.status_code}, code={delete_running_body.get('code')}",
+            )
+            canceled = await client.post(f"/v1/exports/{running_id}/cancel", headers=headers)
+            canceled_body = canceled.json() if canceled.status_code == 200 else {}
+            check(
+                canceled.status_code == 200 and canceled_body.get("status") == "CANCELED",
+                f"cancel export -> {canceled.status_code}, status={canceled_body.get('status')}",
+            )
+            cancel_again = await client.post(f"/v1/exports/{running_id}/cancel", headers=headers)
+            check(cancel_again.status_code == 409, f"cancel canceled export -> {cancel_again.status_code}")
+            removed_export = await client.delete(f"/v1/exports/{running_id}", headers=headers)
+            check(removed_export.status_code == 204, f"delete canceled export -> {removed_export.status_code}")
+
+            await store.put_bytes(settings.s3_bucket_archive, object_key, b'{"verify": true}')
+            await db.execute(
+                """
+                INSERT INTO export_task
+                    (task_id, tenant_id, data_type, format, request, status, object_key)
+                VALUES ($1,$2,'devices','json',$3,'COMPLETED',$4)
+                """,
+                completed_id,
+                UUID(tenant_id),
+                {},
+                object_key,
+            )
+            before = await store.list_keys(settings.s3_bucket_archive, object_key, limit=10)
+            check(object_key in before, f"export object uploaded -> {len(before)} keys")
+            removed_completed = await client.delete(f"/v1/exports/{completed_id}", headers=headers)
+            check(removed_completed.status_code == 204, f"delete completed export -> {removed_completed.status_code}")
+            after = await store.list_keys(settings.s3_bucket_archive, object_key, limit=10)
+            check(object_key not in after, f"export object reclaimed -> {len(after)} keys")
+            gone = await client.get(f"/v1/exports/{completed_id}", headers=headers)
+            gone_body = gone.json() if gone.status_code == 404 else {}
+            check(
+                gone.status_code == 404 and gone_body.get("code") == "EXPORT_NOT_FOUND",
+                f"get deleted export -> {gone.status_code}, code={gone_body.get('code')}",
+            )
+        finally:
+            await db.execute(
+                "DELETE FROM export_task WHERE task_id = ANY($1::uuid[])", [running_id, completed_id]
+            )
+            await db.close()
+
+
 async def verify_device_certificates(settings: Settings, tenant_id: str) -> None:
     """设备证书签发/轮换/吊销、CRL 分发与 mTLS 接入链路。"""
     from cryptography import x509
@@ -622,6 +854,22 @@ async def verify_command_replies(settings: Settings, tenant_id: str) -> None:
                 read_back.status_code == 200 and read_back.json().get("state") == "SUCCEEDED",
                 f"command state after replies -> {read_back.json().get('state')}",
             )
+
+            reply_detail = await client.get(f"/v1/commands/{command_id}/replies", headers=headers)
+            reply_detail_body = reply_detail.json() if reply_detail.status_code == 200 else {}
+            replies = reply_detail_body.get("replies") or []
+            attempts = reply_detail_body.get("attempts") or []
+            check(
+                reply_detail.status_code == 200
+                and (reply_detail_body.get("command") or {}).get("state") == "SUCCEEDED",
+                f"command reply detail -> {reply_detail.status_code}",
+            )
+            check(len(replies) >= 4, f"command reply detail replies -> {len(replies)}")
+            check(
+                any(item.get("lateReply") is True and item.get("appliedState") == "SUCCEEDED" for item in replies),
+                "command reply detail keeps late reply terminal state",
+            )
+            check(len(attempts) >= 1, f"command reply detail attempts -> {len(attempts)}")
 
             key = f"verify-reply-key-{uuid4().hex[:8]}"
             key_cmd = await client.post(
@@ -2545,6 +2793,16 @@ async def verify_driver_runtime(settings: Settings, tenant_id: str) -> None:
                 return
             check(bool(instance.get("ipcSocket")), f"driver 实例 IPC socket -> {instance.get('ipcSocket')}")
 
+            instance_list = await client.get(
+                "/v1/driver-instances", headers=headers, params={"driverId": driver_id}
+            )
+            instance_list_body = instance_list.json() if instance_list.status_code == 200 else {}
+            listed_ids = {item.get("instanceId") for item in instance_list_body.get("items") or []}
+            check(
+                instance_list.status_code == 200 and instance_id in listed_ids,
+                f"driver 实例全局列表 -> {instance_list.status_code}, count={len(listed_ids)}",
+            )
+
             info = await client.post(
                 f"/v1/driver-instances/{instance_id}/invoke",
                 headers=headers,
@@ -4200,6 +4458,7 @@ async def main() -> None:
     tenant_id = str(uuid5(NAMESPACE_URL, "iov-seed:tenant:demo"))
     print(f"demo tenantId={tenant_id}", flush=True)
     await verify_http(settings, tenant_id)
+    await verify_delete_admin(settings, tenant_id)
     await verify_device_certificates(settings, tenant_id)
     await verify_command_replies(settings, tenant_id)
     await verify_edge_agent(settings, tenant_id)
