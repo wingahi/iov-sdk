@@ -104,6 +104,18 @@ async def list_model_versions(
     return Page[ModelOut](items=[model_out(row) for row in rows], next_cursor=None)
 
 
+@router.delete("/models/{model_id}", status_code=204)
+async def delete_model(
+    model_id: str,
+    version: str | None = Query(default=None),
+    tenant_id: UUID = Depends(tenant_scope),
+    principal: Principal = Depends(require_permission("model:delete")),
+    container: Container = Depends(get_container),
+) -> Response:
+    await container.models.delete(tenant_id, model_id, version=version, actor=principal.subject)
+    return Response(status_code=204)
+
+
 @router.post("/models/{model_id}/publish", response_model=ModelOut)
 async def publish_model(
     model_id: str,
@@ -284,6 +296,24 @@ async def list_driver_instances(
     container: Container = Depends(get_container),
 ) -> DriverInstanceListOut:
     rows = await container.driver_runtime.list(driver_id=driver_id, state=state, limit=limit_param(limit))
+    return DriverInstanceListOut(items=[to_model(DriverInstanceOut, row) for row in rows])
+
+
+@router.get("/driver-instances", response_model=DriverInstanceListOut)
+async def list_all_driver_instances(
+    driver_id: UUID | None = Query(default=None, alias="driverId"),
+    cell_id: str | None = Query(default=None, alias="cellId"),
+    state: str | None = Query(default=None),
+    limit: int | None = Query(default=None),
+    _: Principal = Depends(require_permission("driver:read")),
+    container: Container = Depends(get_container),
+) -> DriverInstanceListOut:
+    rows = await container.driver_runtime.list(
+        driver_id=driver_id,
+        cell_id=cell_id,
+        state=state,
+        limit=limit_param(limit),
+    )
     return DriverInstanceListOut(items=[to_model(DriverInstanceOut, row) for row in rows])
 
 

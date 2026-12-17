@@ -98,6 +98,45 @@ class ModelService:
         )
         return published
 
+    async def delete(
+        self, tenant_id: UUID, model_id: str, *, version: str | None, actor: str
+    ) -> None:
+        if version:
+            row = await self._repo.get_version(tenant_id, model_id, version)
+            candidates = [row] if row else []
+        else:
+            candidates = await self._repo.list_versions(tenant_id, model_id)
+        if not candidates:
+            raise AppError(
+                ErrorCode.MODEL_NOT_FOUND,
+                "物模型版本不存在",
+                details={"modelId": model_id, "version": version},
+            )
+        published = [item["model_version"] for item in candidates if item["status"] == "PUBLISHED"]
+        if published:
+            raise AppError(
+                ErrorCode.MODEL_IN_USE,
+                "已发布物模型版本不可删除",
+                details={"modelId": model_id, "published": published},
+            )
+        referenced = await self._repo.count_active_mappings(tenant_id, model_id)
+        if referenced:
+            raise AppError(
+                ErrorCode.MODEL_IN_USE,
+                "物模型仍被映射引用，需先删除映射",
+                details={"modelId": model_id, "mappings": referenced},
+            )
+        await self._repo.delete_versions(tenant_id, model_id, version)
+        await self._audit.append(
+            tenant_id,
+            actor=actor,
+            action="model.delete",
+            target=f"model/{model_id}" + (f"@{version}" if version else ""),
+            result="SUCCESS",
+            security_critical=True,
+            before={"versions": [item["model_version"] for item in candidates]},
+        )
+
 
 def check_compatibility(
     previous: dict[str, Any],

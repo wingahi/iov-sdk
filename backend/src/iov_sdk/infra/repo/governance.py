@@ -165,6 +165,36 @@ class ModelDefinitionRepository:
             keep_definition_id,
         )
 
+    async def delete_versions(self, tenant_id: UUID, model_id: str, model_version: str | None = None) -> int:
+        if model_version:
+            result = await self._db.execute(
+                """
+                DELETE FROM model_definition
+                WHERE tenant_id=$1 AND model_id=$2 AND model_version=$3
+                """,
+                tenant_id,
+                model_id,
+                model_version,
+            )
+        else:
+            result = await self._db.execute(
+                "DELETE FROM model_definition WHERE tenant_id=$1 AND model_id=$2",
+                tenant_id,
+                model_id,
+            )
+        return int(result.rsplit(" ", 1)[-1])
+
+    async def count_active_mappings(self, tenant_id: UUID, model_id: str) -> int:
+        value = await self._db.fetchval(
+            """
+            SELECT COUNT(*) FROM mapping
+            WHERE tenant_id=$1 AND model_id=$2 AND status IN ('DRAFT','ACTIVE')
+            """,
+            tenant_id,
+            model_id,
+        )
+        return int(value or 0)
+
 
 class MappingRepository:
     def __init__(self, db: Postgres) -> None:
@@ -1023,6 +1053,10 @@ class TenantRepository:
             "SELECT COUNT(*) FROM device WHERE tenant_id=$1 AND deleted_at IS NULL", tenant_id
         )
         return int(value or 0)
+
+    async def delete(self, tenant_id: UUID) -> bool:
+        result = await self._db.execute("DELETE FROM tenant WHERE tenant_id=$1", tenant_id)
+        return result.endswith("1")
 
 
 class ApiCredentialRepository:
