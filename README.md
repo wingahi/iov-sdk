@@ -9,7 +9,7 @@
 | 目录 | 内容 |
 | --- | --- |
 | `backend/` | Python 3.11+ / FastAPI 平台核心：目录、物模型、映射、驱动治理、指令、事件告警、数据查询导出、IAM/租户/审计、可靠性组件 |
-| `frontend/` | Vue 3 + Vite + Element Plus 控制台，15 个路由页面 |
+| `frontend/` | Vue 3 + Vite + Element Plus 控制台，22 个路由页面 |
 | `docker-compose.yml` | PostgreSQL、Redis、Redpanda、ClickHouse、SeaweedFS、CRL 同步、bootstrap、backend、frontend（Nginx 托管控制台） |
 | `tests/e2e/` | Python 标准库实现的 131 条端到端接口/运行时用例 |
 
@@ -29,7 +29,7 @@
 6. **多租户、RBAC 与审计**：JWT（HS256/JWKS/本地 PEM）与 AK/SK 认证；角色权限矩阵、租户隔离、QPS 配额；审计日志按租户形成 HMAC 哈希链。见 [rbac.py](backend/src/iov_sdk/modules/iam/rbac.py)、[tokens.py](backend/src/iov_sdk/modules/iam/tokens.py)、[audit.py](backend/src/iov_sdk/infra/repo/audit.py)。
 7. **显式失败**：缺少数据库、Redis、Kafka、ClickHouse、S3、签名密钥、Cell/Region 等配置时拒绝启动；依赖不可用返回 `SYS_DEPENDENCY_UNAVAILABLE`；未登记错误码在构造时抛错。见 [settings.py](backend/src/iov_sdk/settings.py)、[errors.py](backend/src/iov_sdk/kernel/errors.py)。
 8. **可靠性骨架**：已有路由表、连接寻址、准入限速、降级管理、Cell 接管与区域自治代码，并暴露 `readyz` 与连接寻址接口；跨 Cell 真实部署与故障切换演练不在仓库内。见 [reliability/](backend/src/iov_sdk/reliability/)。
-9. **可操作的控制台**：覆盖运维大盘、设备/厂商/型号、物模型、映射调试、驱动、配置发布、告警、订阅、租户、审计与导出；中英文 i18n；JWT 粘贴登录。见 [router/index.ts](frontend/src/router/index.ts)。
+9. **可操作的控制台**：覆盖运维大盘、设备/厂商/型号、物模型、映射调试、驱动、驱动实例、网关、边缘、配置发布、告警、命令回执详情、订阅、租户、审计与导出；中英文 i18n；JWT 粘贴登录。见 [router/index.ts](frontend/src/router/index.ts)。
 10. **可重复的本地环境**：初始化脚本幂等建表、建 Topic/Bucket、写演示数据；部署校验覆盖接口、审计链、ClickHouse、Kafka、S3；E2E 输出通过/失败统计与 JSON 报告。见 [seed.py](backend/deploy/seed.py)、[verify.py](backend/deploy/verify.py)、[run_e2e.py](tests/e2e/run_e2e.py)。
 
 ## 案例教程
@@ -289,7 +289,7 @@ curl -X POST http://127.0.0.1:8081/v1/drivers \
   --data @manifest.json
 ```
 
-接口：注册 `POST /v1/drivers`；列表/详情 `GET /v1/drivers`、`GET /v1/drivers/{id}`；灰度升级 `POST /v1/drivers/{id}/upgrade`（`{"version":"1.1.0","percent":10}`）；回滚 `POST /v1/drivers/{id}/rollback`。运行时：`POST/GET /v1/drivers/{id}/instances`；`GET /v1/driver-instances/{id}`、`POST .../{id}/restart|stop|invoke`、`GET .../{id}/health`。
+接口：注册 `POST /v1/drivers`；列表/详情 `GET /v1/drivers`、`GET /v1/drivers/{id}`；灰度升级 `POST /v1/drivers/{id}/upgrade`（`{"version":"1.1.0","percent":10}`）；回滚 `POST /v1/drivers/{id}/rollback`。运行时：`POST/GET /v1/drivers/{id}/instances`；全局实例列表 `GET /v1/driver-instances`；`GET /v1/driver-instances/{id}`、`POST .../{id}/restart|stop|invoke`、`GET .../{id}/health`。命令回执明细：`GET /v1/commands/{id}/replies`。
 
 **运行时**：`modules/driver/runtime.py` 与 `modules/sandbox/` 完成 OCI 拉取与 digest 校验、Docker/受限进程沙箱、Unix socket 版本化 IPC、健康采集、异常退出自动拉起与连续 5 次崩溃熔断（设备投影 `DEGRADED`）。本地 compose 默认使用 `process` 后端（`IOV_DRIVER_RUNTIME_BACKEND=process`），生产切换 `docker` 并挂载 `/var/run/docker.sock`；配置见 [iov.env.example](backend/deploy/iov.env.example)。真实厂商 SDK 镜像与外部 registry 需自行提供。
 
@@ -312,16 +312,16 @@ IOV-SDK 面向交通物联网、智慧病房、楼宇等场景，位于设备与
 | 物模型版本/发布 | 已实现 | 版本不可变 |
 | 映射创建/校验/执行 | 已实现 | AST 白名单、类型/枚举校验 |
 | 驱动注册/升级/回滚/manifest 校验 | 已实现 | 治理面 + 运行时沙箱 |
-| 指令创建/幂等/Outbox/超时/取消/回执接入 | 已实现 | 设备 mTLS 与网关 JWT 双通道；Kafka `cmd_reply` 消费者未实现 |
+| 指令创建/幂等/Outbox/超时/取消/回执接入 | 已实现 | 设备 mTLS 与网关 JWT 双通道；控制台提供回执独立详情与终态合并过程；Kafka `cmd_reply` 消费者未实现 |
 | 事件/告警/订阅 | 部分实现 | 查询与订阅 CRUD 可用；原始报文消费默认关闭 |
 | 数据查询/导出 | 已实现 | 热 ClickHouse + 冷 S3 Parquet；跨 Cell 为单客户端模拟 |
 | JWT/AK-SK/RBAC/租户隔离/审计链 | 已实现 | 见 IAM 模块 |
 | 连接寻址/路由/降级/Cell 接管 | 部分实现 | 单进程骨架，无真实多 Cell 演练 |
 | 管理控制台 | 已实现 | JWT 粘贴登录，无 OIDC 登录页 |
-| MQTT/HTTP/私有 TCP/SIP/GB28181/Modbus/OPC UA 网关 | 已实现 | `modules/gateway` + `/v1/gateways/*`；`IOV_RUN_GATEWAYS` 默认关闭，`simulate=true` 可离线联调；SIP 仅信令面、OPC UA 仅 SecurityPolicy#None |
+| MQTT/HTTP/私有 TCP/SIP/GB28181/Modbus/OPC UA 网关 | 已实现 | `modules/gateway` + `/v1/gateways/*` 与控制台网关页（列表/详情/创建编辑/启停/点位查看）；`IOV_RUN_GATEWAYS` 默认关闭，`simulate=true` 可离线联调；SIP 仅信令面、OPC UA 仅 SecurityPolicy#None |
 | 平台直收设备数据（HTTP/MQTT） | 已实现 | `modules/ingest` + `/v1/ingest/*`；HTTP 设备凭据直报、EMQX 鉴权/ACL 钩子与 MQTT 桥接写 `iov.raw`；平台不内置 Broker |
-| 驱动 OCI 运行时、IPC、沙箱执行 | 已实现 | Docker/受限进程后端；本地 compose 用 process 后端，真实 registry 与内核级隔离需额外环境 |
-| 边缘代理 | 部分实现 | 本地归一/单位/时序、阈值告警、断网补传与 `/v1/edges/*` API 已实现；打包、部署与 OTA 未实现 |
+| 驱动 OCI 运行时、IPC、沙箱执行 | 已实现 | Docker/受限进程后端；本地 compose 用 process 后端；控制台驱动实例页支持启停/重启/调用/热配置与健康历史 |
+| 边缘代理 | 部分实现 | 本地归一/单位/时序、阈值告警、断网补传与 `/v1/edges/*` API 及控制台边缘列表/详情已实现；打包、部署与 OTA 未实现 |
 | 测试工具（协议模拟、驱动测试报告） | 部分实现 | 只有映射回放库 |
 | Kubernetes/Helm/多地域/灾备 | 未实现 | 只有单机 Compose |
 | 规则引擎、计费、视频媒体平面 | 不做 | 需求明确为非目标 |
