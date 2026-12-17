@@ -66,7 +66,15 @@
     <el-dialog v-model="silenceDialog" :title="t('alarms.silence')" width="480px">
       <el-form label-width="140px">
         <el-form-item :label="t('alarms.until')" required>
-          <el-date-picker v-model="silenceUntil" type="datetime" style="width: 100%" />
+          <el-date-picker
+            v-model="silenceUntil"
+            type="datetime"
+            format="YYYY-MM-DD HH:mm:ss"
+            time-format="HH:mm:ss"
+            :default-time="defaultSilenceTime"
+            style="width: 100%"
+          />
+          <div class="muted">{{ t('alarms.silenceHint') }}</div>
         </el-form-item>
         <el-form-item :label="t('common.reason')" required>
           <el-input v-model="silenceReason" type="textarea" :rows="3" />
@@ -101,6 +109,7 @@ const filters = reactive({ deviceId: '', state: '', level: '' })
 const range = ref<[Date, Date] | null>(null)
 const silenceDialog = ref(false)
 const silenceUntil = ref<Date | null>(null)
+const defaultSilenceTime = ref(new Date(Date.now() + 60 * 60 * 1000))
 const silenceReason = ref('')
 const silenceTarget = ref<Alarm | null>(null)
 
@@ -159,6 +168,7 @@ async function ack(row: any): Promise<void> {
 function openSilence(row: any): void {
   silenceTarget.value = row
   silenceUntil.value = null
+  defaultSilenceTime.value = new Date(Date.now() + 60 * 60 * 1000)
   silenceReason.value = ''
   silenceDialog.value = true
 }
